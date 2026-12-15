@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>🏥 健康追踪</title>
-<meta name="version" content="2.9">
+<meta name="version" content="2.9.1">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
 <style>
@@ -1117,6 +1117,9 @@ async function loadRxPlan(){
     }
     let h='';
     for(const m of data.meds){
+      const dleft = Math.floor(m.stock / m.per_day);
+      const ed = new Date(); ed.setDate(ed.getDate() + dleft);
+      const edStr = `${ed.getMonth()+1}月${ed.getDate()}日`;
       h+=`<div style="padding:10px 0;border-bottom:1px solid var(--border)">
         <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
           <div><b>${m.name}</b> <span style="font-size:12px;color:var(--muted)">每天 ${m.per_day}${m.unit} × ${data.days}天</span></div>
@@ -1125,12 +1128,16 @@ async function loadRxPlan(){
         <div style="font-size:12px;color:var(--muted);margin-top:4px">
           需求 ${m.need}${m.unit} − 库存 ${m.stock}${m.unit} = 缺 ${m.gap}${m.unit}
           （${m.packs}${m.pack_unit}×${m.per_pack}${m.unit}，多 ${m.extra}${m.unit}）
+          ${dleft>0?` · 当前库存还能吃 <b>${dleft}</b> 天，预计服用到 <b>${edStr}</b>`:` · 当前库存不足 1 天用量`}
         </div>
       </div>`;
     }
     if(data.pending_fill.length){
       h+=`<div style="margin-top:10px;padding:10px;background:#fef3c7;border-radius:10px;font-size:13px;color:#92400e">
-        ⚠️ 以下药品未填包装数量，无法计算开几盒：${data.pending_fill.map(p=>`${p.name}（每天${p.per_day}${p.unit}，需 ${p.need}${p.unit}）`).join('、')}
+        ⚠️ 以下药品未填包装数量，无法计算开几盒：${data.pending_fill.map(p=>{
+          const dl=Math.floor(p.stock/p.per_day);
+          return `${p.name}（每天${p.per_day}${p.unit}，需 ${p.need}${p.unit}，库存仅够 ${dl} 天）`;
+        }).join('、')}
         请在下方库存列表点「✏️ 编辑」补填每盒数量
       </div>`;
     }
