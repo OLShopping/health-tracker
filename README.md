@@ -40,15 +40,14 @@ open http://localhost:4321
 
 ### 🔄 NAS 更新代码（版本号驱动重建）
 
-> 每次新代码推送到 GitHub 后：
+> 每次新代码推送到 GitHub 后（发版时作者会打 git tag 并同步更新 `APP_VERSION`，见「🏷️ 版本管理规范」）：
 
 1. 在 NAS 上拉取最新代码：
    ```bash
    cd /path/to/health-tracker
    git pull
    ```
-2. 修改 `docker-compose.yml` 中的 `APP_VERSION` 为新版本号（如 `2.9`）
-3. 重新构建并启动：
+2. 重新构建并启动（新 `APP_VERSION` 随代码自动生效，无需手动修改 compose）：
    ```bash
    docker compose up -d --build
    ```
