@@ -7,10 +7,10 @@
 #       重建容器 → 验证版本徽章。已是最新则直接退出。
 #
 # 兼容两种部署：
-#   - git clone 部署（目录含 .git）→ git pull（直连失败自动走镜像）
-#   - zip 下载部署（无 .git）→ 下载 main 分支 zip 覆盖代码
+#   - git clone 部署（目录含 .git，工作区干净）→ git pull
+#   - 其他情况 → 下载 main 分支 zip 覆盖代码（多源+校验）
 # 数据目录 data/ 和 uploads/ 永不触碰。
-# curl 与 git 均有镜像兜底（gh-proxy.com），应对国内网络。
+# 国内网络：curl/git 均带镜像兜底（gh-proxy.com）。
 # ============================================================
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -18,8 +18,13 @@ cd "$(dirname "$0")"
 REPO="https://github.com/OLShopping/health-tracker.git"
 API="https://api.github.com/repos/OLShopping/health-tracker"
 API_MIRROR="https://gh-proxy.com/https://api.github.com/repos/OLShopping/health-tracker"
-ZIP_MIRROR="https://gh-proxy.com/https://github.com/OLShopping/health-tracker/zipball/main"
-GIT_PROXY="https://gh-proxy.com/https://github.com/"
+# zip 下载源（按优先级；均已实测有效）
+ZIP_SOURCES=(
+  "https://gh-proxy.com/https://codeload.github.com/OLShopping/health-tracker/zip/refs/heads/main"
+  "https://codeload.github.com/OLShopping/health-tracker/zip/refs/heads/main"
+  "$API/zipball/main"
+)
+GIT_MIRROR="https://gh-proxy.com/https://github.com/"
 LOG="update.log"
 DB_FILE="data/health.db"
 
@@ -41,16 +46,23 @@ fetch(){
   return 1
 }
 
-# git 操作：直连优先，失败自动走 gh-proxy 镜像（insteadOf 重写）
-git_op(){ git "$@" || git -c "url.${GIT_PROXY}.insteadOf=https://github.com/" "$@"; }
-
-# zip 模式更新代码（镜像优先，直连兜底；二进制直接落盘）
+# zip 模式更新代码：逐源下载 + zip 合法性校验，data/uploads 不碰
 zip_update(){
-  local tmp src
+  local tmp src url ok=0
   tmp=$(mktemp -d)
-  if ! curl -sL --max-time 120 "$ZIP_MIRROR" -o "$tmp/repo.zip" \
-     && ! curl -sL --max-time 120 "$API/zipball/main" -o "$tmp/repo.zip"; then
-    log "❌ 下载代码失败（GitHub 及镜像均不可达），代码未动"
+  for url in "${ZIP_SOURCES[@]}"; do
+    log "⬇️ 尝试下载代码包：$url"
+    if curl -sL --max-time 120 "$url" -o "$tmp/repo.zip" && [ -s "$tmp/repo.zip" ]; then
+      # 校验 zip 魔数（PK 开头），防止把错误页当 zip
+      if [ "$(head -c 2 "$tmp/repo.zip")" = "PK" ]; then
+        ok=1; break
+      else
+        log "⚠️ 该源返回的不是有效 zip，换源重试"
+      fi
+    fi
+  done
+  if [ $ok -ne 1 ]; then
+    log "❌ 所有代码源均下载失败，代码未动"
     rm -rf "$tmp"; return 1
   fi
   if ! command -v unzip >/dev/null 2>&1; then
@@ -69,12 +81,16 @@ zip_update(){
 # ── 1. 版本检查 ────────────────────────────────────────
 log "━━━ 开始检查更新 ━━━"
 latest=""
-if [ -d .git ]; then
-  # git clone 部署：ls-remote 查最新 tag（直连→镜像）
-  latest=$(git_op ls-remote --tags "$REPO" 2>/dev/null \
+if [ -d .git ] && git diff --quiet 2>/dev/null && git diff --cached --quiet 2>/dev/null; then
+  # git clone 部署且工作区干净：ls-remote 查最新 tag（直连→镜像）
+  latest=$(git ls-remote --tags "$REPO" 2>/dev/null \
     | grep -o 'refs/tags/v[0-9.]*' | sed 's|refs/tags/||' | sort -V | tail -1 || true)
+  if [ -z "$latest" ]; then
+    latest=$(git -c "url.${GIT_MIRROR}.insteadOf=https://github.com/" ls-remote --tags "$REPO" 2>/dev/null \
+      | grep -o 'refs/tags/v[0-9.]*' | sed 's|refs/tags/||' | sort -V | tail -1 || true)
+  fi
 fi
-# git 失败或 zip 部署：GitHub API 查最新 tag（镜像优先，直连兜底）
+# git 不可用或失败：GitHub API 查最新 tag（镜像优先，直连兜底）
 if [ -z "$latest" ]; then
   tags_json=""
   fetch tags_json 25 "$API_MIRROR/tags" "$API/tags" || true
@@ -107,14 +123,16 @@ fi
 
 # ── 3. 更新代码 ────────────────────────────────────────
 log "⬇️ 更新代码：${local:-未知} → $latest"
-if [ -d .git ]; then
-  if git_op pull --quiet; then
+if [ -d .git ] && git diff --quiet 2>/dev/null && git diff --cached --quiet 2>/dev/null; then
+  # 工作区干净才走 git pull，避免本地改动冲突
+  if git pull --quiet || git -c "url.${GIT_MIRROR}.insteadOf=https://github.com/" pull --quiet; then
     log "✅ git pull 完成"
   else
     log "⚠️ git pull 失败（直连+镜像均不可达），回退 zip 下载模式"
     zip_update
   fi
 else
+  log "ℹ️ 检测到本地有改动（或非 git 部署），跳过 git，直接 zip 模式"
   zip_update
 fi
 
