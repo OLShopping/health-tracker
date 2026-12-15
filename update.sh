@@ -1,0 +1,102 @@
+#!/bin/bash
+# ============================================================
+# health-tracker NAS 一键更新脚本（免 git 版，zip 部署兼容）
+#
+# 用法：bash update.sh
+# 功能：检查 GitHub 最新版本 → 自动备份数据库 → 下载最新代码 →
+#       重建容器 → 验证版本徽章。已是最新则直接退出。
+#
+# 兼容两种部署：
+#   - git clone 部署（目录含 .git）→ 自动走 git pull
+#   - zip 下载部署（无 .git）→ 自动下载 main 分支 zip 覆盖代码
+# 数据目录 data/ 和 uploads/ 永不触碰。
+# ============================================================
+set -euo pipefail
+cd "$(dirname "$0")"
+
+REPO="https://github.com/OLShopping/health-tracker.git"
+API="https://api.github.com/repos/OLShopping/health-tracker"
+LOG="update.log"
+DB_FILE="data/health.db"
+
+log(){ echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG"; }
+
+# ── 1. 版本检查 ────────────────────────────────────────
+log "━━━ 开始检查更新 ━━━"
+latest=""
+if [ -d .git ]; then
+  # git clone 部署：ls-remote 查最新 tag
+  latest=$(git ls-remote --tags "$REPO" 2>/dev/null \
+    | grep -o 'refs/tags/v[0-9.]*' | sed 's|refs/tags/||' | sort -V | tail -1 || true)
+else
+  # zip 部署：GitHub API 查最新 tag
+  latest=$(curl -s --max-time 20 "$API/tags" \
+    | grep -o '"name": "v[0-9.]*"' | head -1 | grep -o 'v[0-9.]*' || true)
+fi
+
+if [ -z "$latest" ]; then
+  log "❌ 无法获取远端版本（GitHub 不可达？），本次不执行任何操作"
+  exit 1
+fi
+log "远端最新版本：$latest"
+
+local=$(grep -o '<meta name="version" content="[0-9.]*"' app/templates/index.html 2>/dev/null \
+  | grep -o '[0-9.]*' | head -1 || true)
+log "本地页面版本：${local:-未知}"
+if [ "$latest" = "$local" ]; then
+  log "✅ 已是最新版本（$latest），无需更新"
+  exit 0
+fi
+
+# ── 2. 备份数据库 ──────────────────────────────────────
+if [ -f "$DB_FILE" ]; then
+  bak="data/health.db.bak.$(date +%Y%m%d_%H%M%S)"
+  cp "$DB_FILE" "$bak"
+  log "🗂 数据库已备份：$bak"
+else
+  log "⚠️ 未找到 $DB_FILE，跳过备份"
+fi
+
+# ── 3. 更新代码 ────────────────────────────────────────
+log "⬇️ 更新代码：${local:-未知} → $latest"
+if [ -d .git ]; then
+  git pull --quiet
+else
+  tmp=$(mktemp -d)
+  curl -sL --max-time 180 "$API/zipball/main" -o "$tmp/repo.zip"
+  if ! command -v unzip >/dev/null 2>&1; then
+    apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq unzip >/dev/null 2>&1
+  fi
+  unzip -qo "$tmp/repo.zip" -d "$tmp/x"
+  src=$(echo "$tmp"/x/*/)
+  # 只覆盖代码文件，data/ uploads/ .env 等一律不碰
+  cp -rf "$src/app/" "app/"
+  cp "$src/docker-compose.yml" "$src/Dockerfile" "$src/requirements.txt" \
+     "$src/README.md" "$src/NAS部署指南.md" "$src/update.sh" ./
+  rm -rf "$tmp"
+  log "✅ 代码文件已覆盖（data/uploads 未动）"
+fi
+
+# ── 4. 重建容器 ───────────────────────────────────────
+log "🐳 重建容器（docker compose up -d --build）"
+if ! docker compose up -d --build; then
+  log "❌ 构建失败！旧容器仍在运行（数据未动），请排查后重试"
+  exit 1
+fi
+
+# ── 5. 验证 ────────────────────────────────────────────
+sleep 8
+if curl -sf "http://localhost:5555/api/health" >/dev/null 2>&1; then
+  log "✅ 服务健康检查通过"
+else
+  log "⚠️ 健康检查未通过，请手动查看：docker compose ps / docker compose logs"
+fi
+
+page_ver=$(curl -s --max-time 10 "http://localhost:5555/" 2>/dev/null \
+  | grep -o '<meta name="version" content="[0-9.]*"' | grep -o '[0-9.]*' | head -1 || true)
+if [ "$page_ver" = "$latest" ]; then
+  log "🎉 更新完成：页面版本徽章 v$page_ver，与远端一致"
+else
+  log "⚠️ 页面版本徽章为 v${page_ver:-未知}，与远端 $latest 不一致，请检查"
+fi
+log "━━━ 更新结束 ━━━"
