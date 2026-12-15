@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>🏥 健康追踪</title>
-<meta name="version" content="2.9.1">
+<meta name="version" content="2.9.2">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
 <style>
@@ -1117,7 +1117,8 @@ async function loadRxPlan(){
     }
     let h='';
     for(const m of data.meds){
-      const dleft = Math.floor(m.stock / m.per_day);
+      const afterStock = m.stock + m.packs * m.per_pack;
+      const dleft = Math.floor(afterStock / m.per_day);
       const ed = new Date(); ed.setDate(ed.getDate() + dleft);
       const edStr = `${ed.getMonth()+1}月${ed.getDate()}日`;
       h+=`<div style="padding:10px 0;border-bottom:1px solid var(--border)">
@@ -1128,7 +1129,7 @@ async function loadRxPlan(){
         <div style="font-size:12px;color:var(--muted);margin-top:4px">
           需求 ${m.need}${m.unit} − 库存 ${m.stock}${m.unit} = 缺 ${m.gap}${m.unit}
           （${m.packs}${m.pack_unit}×${m.per_pack}${m.unit}，多 ${m.extra}${m.unit}）
-          ${dleft>0?` · 当前库存还能吃 <b>${dleft}</b> 天，预计服用到 <b>${edStr}</b>`:` · 当前库存不足 1 天用量`}
+          ${dleft>0?` · 补充后可服用 <b>${dleft}</b> 天，预计服用到 <b>${edStr}</b>`:` · 补充后仍不足 1 天用量`}
         </div>
       </div>`;
     }
