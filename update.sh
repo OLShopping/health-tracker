@@ -10,16 +10,35 @@
 #   - git clone 部署（目录含 .git）→ 自动走 git pull
 #   - zip 下载部署（无 .git）→ 自动下载 main 分支 zip 覆盖代码
 # 数据目录 data/ 和 uploads/ 永不触碰。
+# GitHub 直连不可达时自动切换 gh-proxy 镜像（本机实测 2.9s）。
 # ============================================================
 set -euo pipefail
 cd "$(dirname "$0")"
 
 REPO="https://github.com/OLShopping/health-tracker.git"
 API="https://api.github.com/repos/OLShopping/health-tracker"
+API_MIRROR="https://gh-proxy.com/https://api.github.com/repos/OLShopping/health-tracker"
+ZIP_MIRROR="https://gh-proxy.com/https://github.com/OLShopping/health-tracker/zipball/main"
 LOG="update.log"
 DB_FILE="data/health.db"
 
 log(){ echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG"; }
+
+# fetch <输出变量> <max秒> <url1> [url2] ... —— 每源尝试 2 次（应对网络抖动），首个成功即返回
+fetch(){
+  local outvar="$1"; local maxtime="$2"; shift 2
+  local out="" url try
+  for url in "$@"; do
+    for try in 1 2; do
+      if out=$(curl -sL --max-time "$maxtime" "$url" 2>/dev/null) && [ -n "$out" ]; then
+        printf -v "$outvar" '%s' "$out"
+        return 0
+      fi
+      sleep 3
+    done
+  done
+  return 1
+}
 
 # ── 1. 版本检查 ────────────────────────────────────────
 log "━━━ 开始检查更新 ━━━"
@@ -29,13 +48,14 @@ if [ -d .git ]; then
   latest=$(git ls-remote --tags "$REPO" 2>/dev/null \
     | grep -o 'refs/tags/v[0-9.]*' | sed 's|refs/tags/||' | sort -V | tail -1 || true)
 else
-  # zip 部署：GitHub API 查最新 tag
-  latest=$(curl -s --max-time 20 "$API/tags" \
-    | grep -o '"name": "v[0-9.]*"' | head -1 | grep -o 'v[0-9.]*' || true)
+  # zip 部署：GitHub API 查最新 tag（直连 → 镜像双源）
+  tags_json=""
+  fetch tags_json 25 "$API_MIRROR/tags" "$API/tags" || true
+  latest=$(echo "$tags_json" | grep -o '"name":[[:space:]]*"v[0-9.]*"' | head -1 | grep -o 'v[0-9.]*' | sed 's/^v//' || true)
 fi
 
 if [ -z "$latest" ]; then
-  log "❌ 无法获取远端版本（GitHub 不可达？），本次不执行任何操作"
+  log "❌ 无法获取远端版本（GitHub 及镜像均不可达？），本次不执行任何操作"
   exit 1
 fi
 log "远端最新版本：$latest"
@@ -63,7 +83,12 @@ if [ -d .git ]; then
   git pull --quiet
 else
   tmp=$(mktemp -d)
-  curl -sL --max-time 180 "$API/zipball/main" -o "$tmp/repo.zip"
+  # 下载 zip（镜像优先，直连兜底；二进制直接落盘）
+  if ! curl -sL --max-time 120 "$ZIP_MIRROR" -o "$tmp/repo.zip" \
+     && ! curl -sL --max-time 120 "$API/zipball/main" -o "$tmp/repo.zip"; then
+    log "❌ 下载代码失败（GitHub 及镜像均不可达），代码未动"
+    rm -rf "$tmp"; exit 1
+  fi
   if ! command -v unzip >/dev/null 2>&1; then
     apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq unzip >/dev/null 2>&1
   fi
@@ -86,7 +111,7 @@ fi
 
 # ── 5. 验证 ────────────────────────────────────────────
 sleep 8
-if curl -sf "http://localhost:5555/api/health" >/dev/null 2>&1; then
+if curl -sf --max-time 10 "http://localhost:5555/api/health" >/dev/null 2>&1; then
   log "✅ 服务健康检查通过"
 else
   log "⚠️ 健康检查未通过，请手动查看：docker compose ps / docker compose logs"
