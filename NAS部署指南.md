@@ -1,6 +1,6 @@
 # 飞牛 NAS Docker Compose 部署指南
 
-> 适用：健康追踪 v2.6，仓库 [OLShopping/health-tracker](https://github.com/OLShopping/health-tracker)
+> 适用：健康追踪 v2.8，仓库 [OLShopping/health-tracker](https://github.com/OLShopping/health-tracker)
 > 部署端口：**4321**（外部访问），容器内 **5555**
 
 ---
@@ -165,6 +165,8 @@ git pull
 docker compose up -d --build
 ```
 
+> 💡 **版本说明**：作者发版时会打 git tag（如 `v2.8`）并把新版本号写进 `docker-compose.yml` 的 `APP_VERSION`。执行 `git pull` 即自动带来新版本号，无需手动修改 compose；重建后页面标题栏会显示新版本徽章。
+
 ---
 
 ## 十一、完整操作流程（从头开始一次性执行）
@@ -235,4 +237,3 @@ docker compose down --rmi all
 # 备份数据库
 cp /volume1/docker/health-tracker/data/health.db ~/backup/health.db.$(date +%Y%m%d)
 ```
-

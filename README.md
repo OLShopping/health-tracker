@@ -104,6 +104,32 @@ health-tracker/
 
 ---
 
+## 🏷️ 版本管理规范
+
+版本号在以下四处保持一致：
+
+| 位置 | 作用 |
+|------|------|
+| Git tag（如 `v2.8`） | 标记发布点，`git tag --sort=-creatordate` 查看全部历史版本 |
+| `docker-compose.yml` 的 `APP_VERSION` | 版本号变化触发镜像缓存失效、强制重建 |
+| `app/templates/index.html` 的 `<meta name="version">` | 页面标题栏显示版本徽章 |
+| 本 README「更新日志」 | 记录每个版本的功能变更 |
+
+**发版流程**：
+
+1. 修改代码并自测
+2. 同步更新 `APP_VERSION`（docker-compose.yml）和页面版本号（index.html）
+3. 在「更新日志」追加本次变更条目
+4. 提交并打 tag：
+   ```bash
+   git commit -am "feat: vX.Y 变更描述"
+   git tag vX.Y
+   git push origin main --tags
+   ```
+5. NAS 上 `git pull` 后执行 `docker compose up -d --build`（新 `APP_VERSION` 随代码拉取自动生效，无需手动改 compose）
+
+## 📝 更新日志
+
 ## 📝 更新日志
 
 ### v2.8（2026-06-18）
