@@ -1,16 +1,16 @@
 #!/bin/bash
 # ============================================================
-# health-tracker NAS 一键更新脚本（免 git 版，zip 部署兼容）
+# health-tracker NAS 一键更新脚本（zip/git 双模式部署兼容）
 #
 # 用法：bash update.sh
-# 功能：检查 GitHub 最新版本 → 自动备份数据库 → 下载最新代码 →
+# 功能：检查 GitHub 最新版本 → 自动备份数据库 → 更新代码 →
 #       重建容器 → 验证版本徽章。已是最新则直接退出。
 #
 # 兼容两种部署：
-#   - git clone 部署（目录含 .git）→ 自动走 git pull
-#   - zip 下载部署（无 .git）→ 自动下载 main 分支 zip 覆盖代码
+#   - git clone 部署（目录含 .git）→ git pull（直连失败自动走镜像）
+#   - zip 下载部署（无 .git）→ 下载 main 分支 zip 覆盖代码
 # 数据目录 data/ 和 uploads/ 永不触碰。
-# GitHub 直连不可达时自动切换 gh-proxy 镜像（本机实测 2.9s）。
+# curl 与 git 均有镜像兜底（gh-proxy.com），应对国内网络。
 # ============================================================
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -19,12 +19,13 @@ REPO="https://github.com/OLShopping/health-tracker.git"
 API="https://api.github.com/repos/OLShopping/health-tracker"
 API_MIRROR="https://gh-proxy.com/https://api.github.com/repos/OLShopping/health-tracker"
 ZIP_MIRROR="https://gh-proxy.com/https://github.com/OLShopping/health-tracker/zipball/main"
+GIT_PROXY="https://gh-proxy.com/https://github.com/"
 LOG="update.log"
 DB_FILE="data/health.db"
 
 log(){ echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG"; }
 
-# fetch <输出变量> <max秒> <url1> [url2] ... —— 每源尝试 2 次（应对网络抖动），首个成功即返回
+# fetch <输出变量> <max秒> <url1> [url2] ... —— 每源尝试 2 次（应对网络抖动）
 fetch(){
   local outvar="$1"; local maxtime="$2"; shift 2
   local out="" url try
@@ -40,18 +41,45 @@ fetch(){
   return 1
 }
 
+# git 操作：直连优先，失败自动走 gh-proxy 镜像（insteadOf 重写）
+git_op(){ git "$@" || git -c "url.${GIT_PROXY}.insteadOf=https://github.com/" "$@"; }
+
+# zip 模式更新代码（镜像优先，直连兜底；二进制直接落盘）
+zip_update(){
+  local tmp src
+  tmp=$(mktemp -d)
+  if ! curl -sL --max-time 120 "$ZIP_MIRROR" -o "$tmp/repo.zip" \
+     && ! curl -sL --max-time 120 "$API/zipball/main" -o "$tmp/repo.zip"; then
+    log "❌ 下载代码失败（GitHub 及镜像均不可达），代码未动"
+    rm -rf "$tmp"; return 1
+  fi
+  if ! command -v unzip >/dev/null 2>&1; then
+    apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq unzip >/dev/null 2>&1
+  fi
+  unzip -qo "$tmp/repo.zip" -d "$tmp/x"
+  src=$(echo "$tmp"/x/*/)
+  # 只覆盖代码文件，data/ uploads/ .env 等一律不碰
+  cp -rf "$src/app/" "app/"
+  cp "$src/docker-compose.yml" "$src/Dockerfile" "$src/requirements.txt" \
+     "$src/README.md" "$src/NAS部署指南.md" "$src/update.sh" ./
+  rm -rf "$tmp"
+  log "✅ 代码文件已覆盖（data/uploads 未动）"
+}
+
 # ── 1. 版本检查 ────────────────────────────────────────
 log "━━━ 开始检查更新 ━━━"
 latest=""
 if [ -d .git ]; then
-  # git clone 部署：ls-remote 查最新 tag
-  latest=$(git ls-remote --tags "$REPO" 2>/dev/null \
+  # git clone 部署：ls-remote 查最新 tag（直连→镜像）
+  latest=$(git_op ls-remote --tags "$REPO" 2>/dev/null \
     | grep -o 'refs/tags/v[0-9.]*' | sed 's|refs/tags/||' | sort -V | tail -1 || true)
-else
-  # zip 部署：GitHub API 查最新 tag（直连 → 镜像双源）
+fi
+# git 失败或 zip 部署：GitHub API 查最新 tag（镜像优先，直连兜底）
+if [ -z "$latest" ]; then
   tags_json=""
   fetch tags_json 25 "$API_MIRROR/tags" "$API/tags" || true
-  latest=$(echo "$tags_json" | grep -o '"name":[[:space:]]*"v[0-9.]*"' | head -1 | grep -o 'v[0-9.]*' | sed 's/^v//' || true)
+  latest=$(echo "$tags_json" | grep -o '"name":[[:space:]]*"v[0-9.]*"' | head -1 \
+    | grep -o 'v[0-9.]*' | sed 's/^v//' || true)
 fi
 
 if [ -z "$latest" ]; then
@@ -80,26 +108,14 @@ fi
 # ── 3. 更新代码 ────────────────────────────────────────
 log "⬇️ 更新代码：${local:-未知} → $latest"
 if [ -d .git ]; then
-  git pull --quiet
+  if git_op pull --quiet; then
+    log "✅ git pull 完成"
+  else
+    log "⚠️ git pull 失败（直连+镜像均不可达），回退 zip 下载模式"
+    zip_update
+  fi
 else
-  tmp=$(mktemp -d)
-  # 下载 zip（镜像优先，直连兜底；二进制直接落盘）
-  if ! curl -sL --max-time 120 "$ZIP_MIRROR" -o "$tmp/repo.zip" \
-     && ! curl -sL --max-time 120 "$API/zipball/main" -o "$tmp/repo.zip"; then
-    log "❌ 下载代码失败（GitHub 及镜像均不可达），代码未动"
-    rm -rf "$tmp"; exit 1
-  fi
-  if ! command -v unzip >/dev/null 2>&1; then
-    apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq unzip >/dev/null 2>&1
-  fi
-  unzip -qo "$tmp/repo.zip" -d "$tmp/x"
-  src=$(echo "$tmp"/x/*/)
-  # 只覆盖代码文件，data/ uploads/ .env 等一律不碰
-  cp -rf "$src/app/" "app/"
-  cp "$src/docker-compose.yml" "$src/Dockerfile" "$src/requirements.txt" \
-     "$src/README.md" "$src/NAS部署指南.md" "$src/update.sh" ./
-  rm -rf "$tmp"
-  log "✅ 代码文件已覆盖（data/uploads 未动）"
+  zip_update
 fi
 
 # ── 4. 重建容器 ───────────────────────────────────────
