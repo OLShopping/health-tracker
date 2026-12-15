@@ -11,6 +11,7 @@ import csv
 import io
 import base64
 import uuid
+import math
 from datetime import datetime, date, timedelta
 from pathlib import Path
 from flask import Flask, request, jsonify, send_from_directory, send_file
@@ -113,6 +114,15 @@ def init_db():
             conn.execute("ALTER TABLE bowel_records ADD COLUMN shape INTEGER")
         except sqlite3.OperationalError:
             pass  # 列已存在
+        # v2.9 迁移：medicines 表新增包装信息字段（每盒/瓶数量、包装单位）
+        try:
+            conn.execute("ALTER TABLE medicines ADD COLUMN per_pack REAL")
+        except sqlite3.OperationalError:
+            pass  # 列已存在
+        try:
+            conn.execute("ALTER TABLE medicines ADD COLUMN pack_unit TEXT DEFAULT '盒'")
+        except sqlite3.OperationalError:
+            pass  # 列已存在
     print(f"[DB] 数据库初始化完成: {DB_PATH}")
 
 
@@ -166,9 +176,10 @@ def add_medicine():
 
     with get_db() as conn:
         cur = conn.execute(
-            "INSERT INTO medicines (name, unit, stock, low_stock, daily_dose, notes) VALUES (?,?,?,?,?,?)",
+            "INSERT INTO medicines (name, unit, stock, low_stock, daily_dose, notes, per_pack, pack_unit) VALUES (?,?,?,?,?,?,?,?)",
             (name, data.get("unit", "片"), data.get("stock", 0),
-             data.get("low_stock", 3), data.get("daily_dose", 1), data.get("notes", ""))
+             data.get("low_stock", 3), data.get("daily_dose", 1), data.get("notes", ""),
+             data.get("per_pack"), data.get("pack_unit", "盒"))
         )
         med_id = cur.lastrowid
 
@@ -188,10 +199,10 @@ def update_medicine(med_id):
     with get_db() as conn:
         conn.execute(
             """UPDATE medicines SET name=?, unit=?, stock=?, low_stock=?, daily_dose=?, notes=?,
-               updated_at=datetime('now','localtime') WHERE id=?""",
+               per_pack=?, pack_unit=?, updated_at=datetime('now','localtime') WHERE id=?""",
             (data["name"], data.get("unit", "片"), data.get("stock", 0),
              data.get("low_stock", 3), data.get("daily_dose", 1),
-             data.get("notes", ""), med_id)
+             data.get("notes", ""), data.get("per_pack"), data.get("pack_unit", "盒"), med_id)
         )
         # 更新时段
         if "schedules" in data:
@@ -240,6 +251,55 @@ def adjust_stock(med_id):
                      (amount, med_id))
         row = conn.execute("SELECT stock FROM medicines WHERE id=?", (med_id,)).fetchone()
     return jsonify({"stock": row["stock"] if row else 0})
+
+
+@app.route("/api/rx-plan", methods=["GET"])
+def get_rx_plan():
+    """复诊开药清单：从复诊日起 N 天的用药需求 vs 当前库存，给出各药需开几盒"""
+    visit_date_str = request.args.get("visit_date") or date.today().isoformat()
+    try:
+        date.fromisoformat(visit_date_str)
+    except ValueError:
+        return jsonify({"error": "visit_date 格式应为 YYYY-MM-DD"}), 400
+    try:
+        days = max(1, min(365, int(request.args.get("days", 30))))
+    except (TypeError, ValueError):
+        days = 30
+
+    with get_db() as conn:
+        meds = rows_to_list(conn.execute(
+            "SELECT id, name, unit, stock, per_pack, pack_unit FROM medicines ORDER BY id"
+        ).fetchall())
+        # 每日用量 = 启用时段剂量之和（停用药品自动为 0）
+        daily = {}
+        for row in conn.execute(
+            "SELECT medicine_id, SUM(dose) as total FROM dose_schedules WHERE enabled=1 GROUP BY medicine_id"
+        ).fetchall():
+            daily[row["medicine_id"]] = row["total"] or 0
+
+    meds_out, pending = [], []
+    for m in meds:
+        per_day = daily.get(m["id"], 0)
+        if per_day <= 0:
+            continue  # 停用药品不计入
+        need = per_day * days
+        gap = need - (m["stock"] or 0)
+        if gap <= 0:
+            continue  # 库存充足，不显示
+        if not m["per_pack"] or m["per_pack"] <= 0:
+            pending.append({"id": m["id"], "name": m["name"], "unit": m["unit"],
+                            "per_day": per_day, "need": need, "stock": m["stock"] or 0})
+            continue
+        packs = math.ceil(gap / m["per_pack"])
+        meds_out.append({
+            "id": m["id"], "name": m["name"], "unit": m["unit"],
+            "per_pack": m["per_pack"], "pack_unit": m["pack_unit"] or "盒",
+            "per_day": per_day, "need": need,
+            "stock": m["stock"] or 0, "gap": gap,
+            "packs": packs, "extra": packs * m["per_pack"] - gap,
+        })
+    return jsonify({"visit_date": visit_date_str, "days": days,
+                    "meds": meds_out, "pending_fill": pending})
 
 
 # ═══════════════════════════════════════════════════════════════════════

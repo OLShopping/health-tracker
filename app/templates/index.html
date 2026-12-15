@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>🏥 健康追踪</title>
-<meta name="version" content="2.8">
+<meta name="version" content="2.9">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
 <style>
@@ -283,6 +283,25 @@ textarea{resize:vertical;min-height:70px}
     <h2 style="font-size:18px;font-weight:800">📦 药品库存</h2>
     <button class="btn btn-primary btn-sm" onclick="openAddMedModal()">＋ 添加药品</button>
   </div>
+  <div class="card" id="rxPlanCard" style="margin-bottom:16px">
+    <div class="card-title"><span class="ico">📋</span>复诊开药清单<span style="font-size:12px;color:var(--muted);font-weight:400;margin-left:6px">按复诊日起 N 天算药量</span></div>
+    <div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap;align-items:flex-end">
+      <div class="form-group" style="flex:1;min-width:150px">
+        <label>复诊日期</label>
+        <input type="date" id="rxVisitDate">
+      </div>
+      <div class="form-group" style="flex:0 0 auto">
+        <label>药量天数</label>
+        <select id="rxDays">
+          <option value="30" selected>30 天</option>
+          <option value="60">60 天</option>
+          <option value="90">90 天</option>
+        </select>
+      </div>
+      <button class="btn btn-primary" onclick="loadRxPlan()">计算</button>
+    </div>
+    <div id="rxPlanResult"></div>
+  </div>
   <div id="stockList"></div>
 </div>
 
@@ -504,6 +523,22 @@ textarea{resize:vertical;min-height:70px}
       <div class="form-group">
         <label>库存预警（天）</label>
         <input type="number" id="medLowStock" placeholder="3" min="0">
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label>每盒/瓶数量（复诊开药计算用）</label>
+        <input type="number" id="medPerPack" placeholder="30" min="1" step="1">
+      </div>
+      <div class="form-group">
+        <label>包装单位</label>
+        <select id="medPackUnit">
+          <option value="盒">盒</option>
+          <option value="瓶">瓶</option>
+          <option value="板">板</option>
+          <option value="袋">袋</option>
+          <option value="支">支</option>
+        </select>
       </div>
     </div>
 
@@ -998,6 +1033,9 @@ async function takeAllPeriod(period){
 // ═══════════════════════════════════════════════════════════════════════
 async function loadStock(){
   await loadMedicines();
+  // 复诊清单：默认复诊日期为今天（仅首次设置，保留用户选择）
+  const rv = document.getElementById('rxVisitDate');
+  if(rv && !rv.value) rv.value = new Date().toISOString().slice(0,10);
   const container = document.getElementById('stockList');
   if(!medicines.length){
     container.innerHTML=`<div class="card"><div class="empty-state"><div class="empty-icon">📦</div><p>暂无药品，点击右上角添加</p></div></div>`;
@@ -1038,6 +1076,7 @@ async function loadStock(){
           <span class="stock-badge ${badgeClass}">${badgeText}</span>
           ${emptyDateStr ? `<span style="font-size:12px;color:${daysLeft<=3?'var(--warning)':'var(--muted)'}">预计 ${emptyDateStr} 耗尽</span>` : ''}
           <span style="font-size:13px;color:var(--muted)">库存 ${m.stock}${m.unit} / 日用 ${m.daily_dose}${m.unit}</span>
+          ${m.per_pack?`<span style="font-size:12px;color:var(--muted)"> · 每盒 ${m.per_pack}${m.pack_unit||'盒'}</span>`:''}
         </div>
         <div class="progress-bar"><div class="progress-fill ${progClass}" style="width:${pct}%"></div></div>
         ${m.notes?`<div style="font-size:12px;color:var(--muted);margin-top:6px">${m.notes}</div>`:''}
@@ -1062,6 +1101,41 @@ async function loadStock(){
     html += zeroMeds.map(renderMed).join('');
   }
   container.innerHTML = html;
+}
+
+// ─── 复诊开药清单 ───
+async function loadRxPlan(){
+  const visit = document.getElementById('rxVisitDate').value || new Date().toISOString().slice(0,10);
+  const days = parseInt(document.getElementById('rxDays').value)||30;
+  const box = document.getElementById('rxPlanResult');
+  box.innerHTML='<div style="text-align:center;color:var(--muted);padding:12px">计算中…</div>';
+  try{
+    const data = await api('GET', `/api/rx-plan?visit_date=${visit}&days=${days}`);
+    if(!data.meds.length && !data.pending_fill.length){
+      box.innerHTML=`<div style="font-size:14px;color:var(--success);padding:8px 0">✅ 所有药品库存充足，复诊无需开药</div>`;
+      return;
+    }
+    let h='';
+    for(const m of data.meds){
+      h+=`<div style="padding:10px 0;border-bottom:1px solid var(--border)">
+        <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <div><b>${m.name}</b> <span style="font-size:12px;color:var(--muted)">每天 ${m.per_day}${m.unit} × ${data.days}天</span></div>
+          <div style="font-size:15px;font-weight:700;color:var(--primary)">开 ${m.packs} ${m.pack_unit}</div>
+        </div>
+        <div style="font-size:12px;color:var(--muted);margin-top:4px">
+          需求 ${m.need}${m.unit} − 库存 ${m.stock}${m.unit} = 缺 ${m.gap}${m.unit}
+          （${m.packs}${m.pack_unit}×${m.per_pack}${m.unit}，多 ${m.extra}${m.unit}）
+        </div>
+      </div>`;
+    }
+    if(data.pending_fill.length){
+      h+=`<div style="margin-top:10px;padding:10px;background:#fef3c7;border-radius:10px;font-size:13px;color:#92400e">
+        ⚠️ 以下药品未填包装数量，无法计算开几盒：${data.pending_fill.map(p=>`${p.name}（每天${p.per_day}${p.unit}，需 ${p.need}${p.unit}）`).join('、')}
+        请在下方库存列表点「✏️ 编辑」补填每盒数量
+      </div>`;
+    }
+    box.innerHTML=h;
+  }catch(e){ box.innerHTML=`<div style="color:var(--danger)">计算失败：${e.message}</div>`; }
 }
 
 // ─── 服药计划页 ───
@@ -1230,6 +1304,8 @@ function openAddMedModal(){
   document.getElementById('medStock').value='';
   document.getElementById('medDailyDose').value='1';
   document.getElementById('medLowStock').value='3';
+  document.getElementById('medPerPack').value='';
+  document.getElementById('medPackUnit').value='盒';
   document.getElementById('medNotes').value='';
   document.getElementById('medPhotoPreview').innerHTML='📷';
   document.getElementById('medPhotoPreview').className='med-photo-placeholder';
@@ -1248,6 +1324,8 @@ function openEditMedModal(id){
   document.getElementById('medStock').value=med.stock;
   document.getElementById('medDailyDose').value=med.daily_dose;
   document.getElementById('medLowStock').value=med.low_stock;
+  document.getElementById('medPerPack').value=med.per_pack||'';
+  document.getElementById('medPackUnit').value=med.pack_unit||'盒';
   document.getElementById('medNotes').value=med.notes||'';
   buildScheduleEditor(med.schedules||[]);
 
@@ -1285,6 +1363,8 @@ async function saveMedicine(){
     stock:parseFloat(document.getElementById('medStock').value)||0,
     daily_dose:parseFloat(document.getElementById('medDailyDose').value)||1,
     low_stock:parseFloat(document.getElementById('medLowStock').value)||3,
+    per_pack:parseFloat(document.getElementById('medPerPack').value)||null,
+    pack_unit:document.getElementById('medPackUnit').value,
     notes:document.getElementById('medNotes').value,
     schedules
   };
