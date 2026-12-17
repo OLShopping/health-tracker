@@ -135,10 +135,12 @@ def init_db():
         """)
         old_photos = conn.execute("SELECT id, photo FROM medicines WHERE photo IS NOT NULL AND photo != ''").fetchall()
         for row in old_photos:
-            conn.execute(
-                "INSERT OR IGNORE INTO medicine_photos (medicine_id, filename) VALUES (?, ?)",
-                (row["id"], row["photo"])
-            )
+            # 仅当文件真实存在才迁移，避免显示裂图
+            if os.path.exists(os.path.join(UPLOAD_FOLDER, row["photo"])):
+                conn.execute(
+                    "INSERT OR IGNORE INTO medicine_photos (medicine_id, filename) VALUES (?, ?)",
+                    (row["id"], row["photo"])
+                )
     print(f"[DB] 数据库初始化完成: {DB_PATH}")
 
 
