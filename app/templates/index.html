@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>🏥 健康追踪</title>
-<meta name="version" content="2.9.3">
+<meta name="version" content="2.9.4">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
 <style>
@@ -73,6 +73,18 @@ textarea{resize:vertical;min-height:70px}
 .med-photo-placeholder{width:64px;height:64px;border-radius:10px;
   border:2px dashed var(--border);display:flex;align-items:center;
   justify-content:center;font-size:28px;flex-shrink:0;cursor:pointer;background:#f8fafc}
+/* v2.9.4 多照片：缩略图条 */
+.photo-strip{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;align-items:center}
+.photo-thumb{position:relative;width:64px;height:64px;flex-shrink:0}
+.photo-thumb img{width:100%;height:100%;object-fit:cover;border-radius:10px;cursor:pointer;display:block}
+.photo-thumb .del{position:absolute;top:-7px;right:-7px;width:20px;height:20px;border-radius:50%;
+  background:var(--danger);color:#fff;font-size:13px;line-height:18px;text-align:center;
+  cursor:pointer;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.photo-add{width:64px;height:64px;border:2px dashed var(--border);border-radius:10px;
+  display:flex;align-items:center;justify-content:center;font-size:22px;color:var(--muted);
+  cursor:pointer;background:#f8fafc;flex-shrink:0}
+.photo-add.disabled{opacity:.45;pointer-events:none}
+.photo-full-tip{font-size:12px;color:var(--warning);width:100%;margin-bottom:6px}
 .med-info{flex:1;min-width:0}
 .med-name{font-size:17px;font-weight:700;margin-bottom:4px}
 .med-stock{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
@@ -1067,9 +1079,11 @@ async function loadStock(){
     let progClass = daysLeft<=0?'progress-danger': daysLeft<=3?'progress-warn':'progress-ok';
 
     return `<div class="med-card"${m.daily_dose<=0?' style="opacity:.55;filter:grayscale(.3)"':''}>
-      ${m.photo?
-        `<img class="med-photo" src="/static/uploads/${m.photo}" onclick="previewImg('/static/uploads/${m.photo}')" alt="">`:
-        `<div class="med-photo-placeholder" onclick="uploadPhotoFor(${m.id})">📷</div>`}
+      ${(m.photos||[]).length?
+        `<div class="photo-strip">${(m.photos||[]).map(p=>
+          `<div class="photo-thumb"><img src="/static/uploads/${p}" onclick="previewImg('/static/uploads/${p}')" alt=""><span class="del" onclick="event.stopPropagation();deletePhoto(${m.id},'${p}')">×</span></div>`
+        ).join('')}${(m.photos||[]).length<3?`<div class="photo-add" onclick="uploadPhotoFor(${m.id})">＋</div>`:`<span class="photo-full-tip">已达 3 张上限</span>`}</div>`
+        :`<div class="photo-add" onclick="uploadPhotoFor(${m.id})">📷</div>`}
       <div class="med-info">
         <div class="med-name">${m.name}</div>
         <div class="med-stock">
@@ -1316,7 +1330,7 @@ function openAddMedModal(){
   document.getElementById('medPackUnit').value='盒';
   document.getElementById('medNotes').value='';
   document.getElementById('medPhotoPreview').innerHTML='📷';
-  document.getElementById('medPhotoPreview').className='med-photo-placeholder';
+  document.getElementById('medPhotoPreview').className='photo-add';
   document.getElementById('medPhotoFile').value='';
   buildScheduleEditor([]);
   document.getElementById('medModal').classList.add('open');
@@ -1338,11 +1352,16 @@ function openEditMedModal(id){
   buildScheduleEditor(med.schedules||[]);
 
   const preview = document.getElementById('medPhotoPreview');
-  if(med.photo){
-    preview.innerHTML=`<img src="/static/uploads/${med.photo}" style="width:64px;height:64px;border-radius:10px;object-fit:cover">`;
-    preview.className='med-photo';
+  const photos = med.photos||[];
+  if(photos.length){
+    preview.className='photo-strip';
+    preview.innerHTML=photos.map(p=>
+      `<div class="photo-thumb"><img src="/static/uploads/${p}" alt=""><span class="del" onclick="deletePhoto(${id},'${p}')">×</span></div>`
+    ).join('')+(photos.length<3?`<div class="photo-add" onclick="uploadPhotoFor(${id})">＋</div>`:`<span class="photo-full-tip">已达 3 张上限</span>`);
   } else {
-    preview.innerHTML='📷'; preview.className='med-photo-placeholder';
+    preview.className='photo-add';
+    preview.innerHTML='📷';
+    preview.onclick=()=>uploadPhotoFor(id);
   }
   document.getElementById('medPhotoFile').value='';
   document.getElementById('medModal').classList.add('open');
@@ -1388,12 +1407,12 @@ async function saveMedicine(){
       medId=res.id;
       toast('✅ 添加成功');
     }
-    // 上传照片
+    // 上传照片（v2.9.4 多图接口）
     const fileInput=document.getElementById('medPhotoFile');
     if(fileInput.files.length){
       const fd=new FormData();
       fd.append('photo',fileInput.files[0]);
-      await fetch(`/api/medicines/${medId}/photo`,{method:'POST',body:fd});
+      await fetch(`/api/medicines/${medId}/photos`,{method:'POST',body:fd});
     }
     closeMedModal();
     await loadStock();
@@ -1434,7 +1453,7 @@ async function confirmStock(){
   } catch(e){ toast('❌ '+e.message); }
 }
 
-// 照片上传
+// 照片上传（v2.9.4 多图：每药最多 3 张）
 function uploadPhotoFor(medId){
   const input=document.createElement('input');
   input.type='file'; input.accept='image/*';
@@ -1442,12 +1461,25 @@ function uploadPhotoFor(medId){
     if(!input.files.length) return;
     const fd=new FormData(); fd.append('photo',input.files[0]);
     try{
-      await fetch(`/api/medicines/${medId}/photo`,{method:'POST',body:fd});
+      const res=await fetch(`/api/medicines/${medId}/photos`,{method:'POST',body:fd});
+      const data=await res.json().catch(()=>({}));
+      if(!res.ok){ toast('❌ '+(data.error||'上传失败')); return; }
       toast('✅ 照片上传成功');
       loadStock();
     } catch(e){ toast('❌ 上传失败'); }
   };
   input.click();
+}
+
+// 删除单张照片（v2.9.4）
+async function deletePhoto(medId, filename){
+  if(!confirm('确认删除这张照片？')) return;
+  try{
+    const res=await fetch(`/api/medicines/${medId}/photos/${filename}`,{method:'DELETE'});
+    if(!res.ok){ const d=await res.json().catch(()=>({})); toast('❌ '+(d.error||'删除失败')); return; }
+    toast('✅ 已删除');
+    loadStock();
+  } catch(e){ toast('❌ 删除失败'); }
 }
 
 function previewImg(src){

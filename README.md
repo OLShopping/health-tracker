@@ -131,6 +131,11 @@ health-tracker/
 
 ## 📝 更新日志
 
+### v2.9.4（2026-12-17）
+- 📷 药品照片支持多图：每药最多 3 张（缩略图条横排，× 删除单张，满 3 张上传入口置灰提示）
+- 🗄 照片独立存储表 `medicine_photos`，旧单 photo 字段自动迁移；JSON 备份/恢复同步支持
+- 📱 手机端上传/预览/删除全链路适配
+
 ### v2.9.3（2026-12-17）
 - 🐛 修复照片上传不持久化：Dockerfile 改为 `COPY app/ /app/`（原先 `COPY . /app/` 造成 `/app/app/` 双层路径，上传写入容器层、重建即丢），现在 `UPLOAD_FOLDER=/app/static/uploads` 与 compose 挂载一致，照片落宿主卷、重建不丢
 

@@ -1,6 +1,6 @@
 # 飞牛 NAS Docker Compose 部署指南
 
-> 适用：健康追踪 v2.9.3，仓库 [OLShopping/health-tracker](https://github.com/OLShopping/health-tracker)
+> 适用：健康追踪 v2.9.4，仓库 [OLShopping/health-tracker](https://github.com/OLShopping/health-tracker)
 > 部署端口：**4321**（外部访问），容器内 **5555**
 
 ---

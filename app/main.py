@@ -123,6 +123,22 @@ def init_db():
             conn.execute("ALTER TABLE medicines ADD COLUMN pack_unit TEXT DEFAULT '盒'")
         except sqlite3.OperationalError:
             pass  # 列已存在
+        # v2.9.4 迁移：照片独立表（每药最多 3 张），旧单 photo 字段值搬入
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS medicine_photos (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                medicine_id INTEGER NOT NULL,
+                filename    TEXT NOT NULL,
+                created_at  TEXT DEFAULT (datetime('now','localtime')),
+                FOREIGN KEY (medicine_id) REFERENCES medicines(id) ON DELETE CASCADE
+            )
+        """)
+        old_photos = conn.execute("SELECT id, photo FROM medicines WHERE photo IS NOT NULL AND photo != ''").fetchall()
+        for row in old_photos:
+            conn.execute(
+                "INSERT OR IGNORE INTO medicine_photos (medicine_id, filename) VALUES (?, ?)",
+                (row["id"], row["photo"])
+            )
     print(f"[DB] 数据库初始化完成: {DB_PATH}")
 
 
@@ -153,7 +169,15 @@ def api_health():
 def get_medicines():
     with get_db() as conn:
         meds = rows_to_list(conn.execute("SELECT * FROM medicines ORDER BY id").fetchall())
+        # 附上每药的照片列表（v2.9.4 多图）
+        photos = rows_to_list(conn.execute(
+            "SELECT medicine_id, filename FROM medicine_photos ORDER BY id"
+        ).fetchall())
+        photo_map = {}
+        for p in photos:
+            photo_map.setdefault(p["medicine_id"], []).append(p["filename"])
         for m in meds:
+            m["photos"] = photo_map.get(m["id"], [])
             # 计算剩余天数
             daily = m.get("daily_dose") or 0
             if daily > 0:
@@ -219,26 +243,80 @@ def update_medicine(med_id):
 def delete_medicine(med_id):
     with get_db() as conn:
         conn.execute("DELETE FROM medicines WHERE id=?", (med_id,))
+        # 级联删除照片记录，并清理照片文件
+        photo_rows = conn.execute(
+            "SELECT filename FROM medicine_photos WHERE medicine_id=?", (med_id,)
+        ).fetchall()
+    for row in photo_rows:
+        try:
+            os.remove(os.path.join(UPLOAD_FOLDER, row["filename"]))
+        except (FileNotFoundError, OSError):
+            pass
     return jsonify({"message": "删除成功"})
 
 
-@app.route("/api/medicines/<int:med_id>/photo", methods=["POST"])
+@app.route("/api/medicines/<int:med_id>/photos", methods=["GET"])
+def list_medicine_photos(med_id):
+    """列出某药品的照片（最多 3 张）"""
+    with get_db() as conn:
+        rows = rows_to_list(conn.execute(
+            "SELECT filename FROM medicine_photos WHERE medicine_id=? ORDER BY id",
+            (med_id,)
+        ).fetchall())
+    return jsonify({"photos": [r["filename"] for r in rows]})
+
+
+@app.route("/api/medicines/<int:med_id>/photos", methods=["POST"])
 def upload_medicine_photo(med_id):
+    """上传药品照片（每药最多 3 张，第 4 张拒绝）"""
     if "photo" not in request.files:
         return jsonify({"error": "未上传文件"}), 400
     f = request.files["photo"]
     if f.filename == "" or not allowed_file(f.filename):
         return jsonify({"error": "不支持的文件格式"}), 400
 
-    ext = f.filename.rsplit(".", 1)[1].lower()
-    filename = f"med_{med_id}_{uuid.uuid4().hex[:8]}.{ext}"
-    save_path = os.path.join(UPLOAD_FOLDER, filename)
-    f.save(save_path)
-
     with get_db() as conn:
-        conn.execute("UPDATE medicines SET photo=? WHERE id=?", (filename, med_id))
+        cnt = conn.execute(
+            "SELECT COUNT(*) as c FROM medicine_photos WHERE medicine_id=?",
+            (med_id,)
+        ).fetchone()["c"]
+        if cnt >= 3:
+            return jsonify({"error": "该药品已有 3 张照片，请先删除一张再上传"}), 400
 
-    return jsonify({"photo": filename, "url": f"/static/uploads/{filename}"})
+        ext = f.filename.rsplit(".", 1)[1].lower()
+        filename = f"med_{med_id}_{uuid.uuid4().hex[:8]}.{ext}"
+        save_path = os.path.join(UPLOAD_FOLDER, filename)
+        f.save(save_path)
+        conn.execute(
+            "INSERT INTO medicine_photos (medicine_id, filename) VALUES (?, ?)",
+            (med_id, filename)
+        )
+    return jsonify({"photo": filename, "url": f"/static/uploads/{filename}"}), 201
+
+
+@app.route("/api/medicines/<int:med_id>/photos/<path:filename>", methods=["DELETE"])
+def delete_medicine_photo(med_id, filename):
+    """删除单张药品照片（文件+记录）"""
+    # 防路径穿越：只允许 uploads 目录内的文件名
+    safe = os.path.basename(filename)
+    if safe != filename:
+        return jsonify({"error": "非法文件名"}), 400
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT filename FROM medicine_photos WHERE medicine_id=? AND filename=?",
+            (med_id, safe)
+        ).fetchone()
+        if not row:
+            return jsonify({"error": "照片不存在"}), 404
+        conn.execute(
+            "DELETE FROM medicine_photos WHERE medicine_id=? AND filename=?",
+            (med_id, safe)
+        )
+    try:
+        os.remove(os.path.join(UPLOAD_FOLDER, safe))
+    except FileNotFoundError:
+        pass
+    return jsonify({"message": "已删除"})
 
 
 @app.route("/api/medicines/<int:med_id>/stock", methods=["POST"])
@@ -560,6 +638,7 @@ def backup_json():
             "med_logs": rows_to_list(conn.execute("SELECT * FROM med_logs").fetchall()),
             "bp_records": rows_to_list(conn.execute("SELECT * FROM bp_records").fetchall()),
             "bowel_records": rows_to_list(conn.execute("SELECT * FROM bowel_records").fetchall()),
+            "medicine_photos": rows_to_list(conn.execute("SELECT * FROM medicine_photos").fetchall()),
         }
 
     buf = io.BytesIO(json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
@@ -609,7 +688,7 @@ def restore_json():
 
     with get_db() as conn:
         # 清空现有数据
-        for table in ["med_logs", "dose_schedules", "medicines", "bp_records", "bowel_records"]:
+        for table in ["med_logs", "dose_schedules", "medicine_photos", "medicines", "bp_records", "bowel_records"]:
             conn.execute(f"DELETE FROM {table}")
 
         # 恢复数据（跳过 id，让数据库自增）
@@ -624,6 +703,7 @@ def restore_json():
                 conn.execute(f"INSERT OR REPLACE INTO {table_name} ({col_str}) VALUES ({placeholders})", vals)
 
         restore_table("medicines", data.get("medicines", []))
+        restore_table("medicine_photos", data.get("medicine_photos", []))
         restore_table("dose_schedules", data.get("dose_schedules", []))
         restore_table("med_logs", data.get("med_logs", []))
         restore_table("bp_records", data.get("bp_records", []))
