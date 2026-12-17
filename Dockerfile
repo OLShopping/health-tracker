@@ -23,7 +23,11 @@ ARG APP_VERSION=unknown
 RUN echo "Building version: $APP_VERSION"
 
 # -------- 复制本地代码（NAS 上 git pull 后即可用最新代码） ----------
-COPY . /app/
+# 注意：只 COPY app/ 内容到 /app 根目录（而非 COPY . /app/ 造成 /app/app/双层），
+# 这样 main.py 位于 /app/main.py，BASE_DIR=/app，UPLOAD_FOLDER=/app/static/uploads
+# 与 compose 挂载 ./uploads:/app/static/uploads 一致，照片写入宿主卷、重建不丢
+COPY requirements.txt /app/
+COPY app/ /app/
 
 # -------- 安装 Python 依赖 ----------
 WORKDIR /app
@@ -36,4 +40,4 @@ RUN mkdir -p /data /app/static/uploads
 EXPOSE 5555
 
 # -------- 启动 ----------
-CMD ["python", "-u", "app/main.py"]
+CMD ["python", "-u", "main.py"]
