@@ -153,6 +153,7 @@ def init_db():
                 condition_note  TEXT,            -- 病情 / 诊断
                 med_change      TEXT,            -- 用药调整（仅文字记录，不联动改药品配置）
                 advice          TEXT,            -- 医嘱与备注
+                notice_note     TEXT,            -- 复诊注意事项（今日页提示条滚动展示）
                 next_visit_date TEXT,            -- 下次复诊日期（done 记录填写后自动生成提醒）
                 remind_days     INTEGER DEFAULT 3,
                 created_at      TEXT DEFAULT (datetime('now','localtime')),
@@ -161,6 +162,11 @@ def init_db():
             CREATE INDEX IF NOT EXISTS idx_clinic_visits_date ON clinic_visits(visit_date);
             CREATE INDEX IF NOT EXISTS idx_clinic_visits_status ON clinic_visits(status);
         """)
+        # v3.0.1-20261223 迁移：复诊注意事项字段
+        try:
+            conn.execute("ALTER TABLE clinic_visits ADD COLUMN notice_note TEXT")
+        except sqlite3.OperationalError:
+            pass  # 列已存在
     print(f"[DB] 数据库初始化完成: {DB_PATH}")
 
 
@@ -648,10 +654,10 @@ def bowel_stats():
 # 复诊提醒与复诊记录 API（v3.0-20261223）
 # ═══════════════════════════════════════════════════════════════════════
 
-VISIT_TEXT_FIELDS = ("hospital", "department", "doctor", "condition_note", "med_change", "advice")
+VISIT_TEXT_FIELDS = ("hospital", "department", "doctor", "condition_note", "med_change", "advice", "notice_note")
 
 
-def _sync_next_reminder(conn, next_visit_date, remind_days):
+def _sync_next_reminder(conn, next_visit_date, remind_days, notice_note=None):
     """复诊记录填写下次复诊日期时，自动创建或更新对应待复诊提醒（按日期去重）"""
     existing = conn.execute(
         "SELECT id FROM clinic_visits WHERE status='planned' AND visit_date=?",
@@ -659,13 +665,15 @@ def _sync_next_reminder(conn, next_visit_date, remind_days):
     ).fetchone()
     if existing:
         conn.execute(
-            "UPDATE clinic_visits SET remind_days=?, updated_at=datetime('now','localtime') WHERE id=?",
-            (remind_days, existing["id"])
+            "UPDATE clinic_visits SET remind_days=?, notice_note=COALESCE(?, notice_note), "
+            "updated_at=datetime('now','localtime') WHERE id=?",
+            (remind_days, notice_note, existing["id"])
         )
     else:
         conn.execute(
-            "INSERT INTO clinic_visits (visit_date, status, remind_days) VALUES (?, 'planned', ?)",
-            (next_visit_date, remind_days)
+            "INSERT INTO clinic_visits (visit_date, status, remind_days, notice_note) "
+            "VALUES (?, 'planned', ?, ?)",
+            (next_visit_date, remind_days, notice_note)
         )
 
 
@@ -744,17 +752,18 @@ def create_clinic_visit():
         cur = conn.execute(
             """INSERT INTO clinic_visits
                (visit_date, status, hospital, department, doctor, condition_note,
-                med_change, advice, next_visit_date, remind_days)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                med_change, advice, notice_note, next_visit_date, remind_days)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (payload["visit_date"], status,
              payload.get("hospital"), payload.get("department"), payload.get("doctor"),
              payload.get("condition_note"), payload.get("med_change"), payload.get("advice"),
+             payload.get("notice_note"),
              payload.get("next_visit_date") if status == "done" else None,
              payload["remind_days"])
         )
         visit_id = cur.lastrowid
         if status == "done" and payload.get("next_visit_date"):
-            _sync_next_reminder(conn, payload["next_visit_date"], payload["remind_days"])
+            _sync_next_reminder(conn, payload["next_visit_date"], payload["remind_days"], payload.get("notice_note"))
         row = conn.execute("SELECT * FROM clinic_visits WHERE id=?", (visit_id,)).fetchone()
     return jsonify(row_to_dict(row)), 201
 
@@ -775,15 +784,15 @@ def update_clinic_visit(visit_id):
         conn.execute(
             """UPDATE clinic_visits SET
                visit_date=?, status=?, hospital=?, department=?, doctor=?,
-               condition_note=?, med_change=?, advice=?, next_visit_date=?,
+               condition_note=?, med_change=?, advice=?, notice_note=?, next_visit_date=?,
                remind_days=?, updated_at=datetime('now','localtime')
                WHERE id=?""",
             (merged["visit_date"], merged["status"], merged["hospital"], merged["department"],
              merged["doctor"], merged["condition_note"], merged["med_change"], merged["advice"],
-             merged["next_visit_date"], merged["remind_days"], visit_id)
+             merged.get("notice_note"), merged["next_visit_date"], merged["remind_days"], visit_id)
         )
         if merged["status"] == "done" and merged["next_visit_date"]:
-            _sync_next_reminder(conn, merged["next_visit_date"], merged["remind_days"])
+            _sync_next_reminder(conn, merged["next_visit_date"], merged["remind_days"], merged.get("notice_note"))
         row = conn.execute("SELECT * FROM clinic_visits WHERE id=?", (visit_id,)).fetchone()
     return jsonify(row_to_dict(row))
 
