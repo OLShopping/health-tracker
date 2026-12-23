@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>🏥 健康追踪</title>
-<meta name="version" content="3.0.4-20261223">
+<meta name="version" content="3.0.5-20261223">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
 <style>
@@ -426,7 +426,7 @@ textarea{resize:vertical;min-height:70px}
   </div>
   <div class="seg-tabs" id="drugSegTabs">
     <button class="seg-btn active" onclick="drugSegSwitch('plan',this)">服药计划</button>
-    <button class="seg-btn" onclick="drugSegSwitch('stock',this)">库存与开药清单</button>
+    <button class="seg-btn" id="drugSegStockBtn" onclick="drugSegSwitch('stock',this)">库存与开药清单</button>
   </div>
 
   <div class="seg-pane active" id="drugPanePlan">
@@ -589,6 +589,8 @@ textarea{resize:vertical;min-height:70px}
             <option value="med_logs">服药记录</option>
             <option value="bowel_records">大便记录</option>
             <option value="medicines">药品信息</option>
+            <option value="dose_schedules">服药时段计划</option>
+            <option value="medicine_photos">药品照片</option>
             <option value="clinic_visits">复诊提醒与记录</option>
           </select>
           <button class="btn btn-success btn-block" onclick="downloadCSV()">⬇ 下载 CSV</button>
@@ -2348,7 +2350,7 @@ function renderVisitCountdown(){
 function renderVisitItem(v){
   const diff=daysUntil(v.visit_date);
   const actions=`<div class="v-actions">
-      ${v.status==='planned'?`<button class="btn btn-primary btn-sm" onclick="openVisitModal('done',null,'${v.visit_date}')">✍️ 记录本次复诊</button>`:''}
+      ${v.status==='planned'?`<button class="btn btn-primary btn-sm" onclick="openVisitModal('done',${v.id},'${v.visit_date}')">✍️ 记录本次复诊</button>`:''}
       <button class="btn btn-ghost btn-sm" onclick="openVisitModal('${v.status}',${v.id})">✏️ 编辑</button>
       <button class="btn btn-danger btn-sm" onclick="deleteVisit(${v.id})">删除</button>
     </div>`;
@@ -2460,12 +2462,12 @@ async function deleteVisit(id){
   try{
     await api('DELETE',`/api/clinic-visits/${id}`);
     toast('✅ 已删除');
-    loadClinicVisits();
+    await loadClinicVisits();
   }catch(e){ toast('❌ '+e.message); }
 }
 function goRxPlanFromVisit(){
   switchPage('drugs');
-  drugSegSwitch('stock',document.querySelectorAll('#drugSegTabs .seg-btn')[1]);
+  drugSegSwitch('stock',document.getElementById('drugSegStockBtn'));
   const rv=document.getElementById('rxVisitDate');
   if(rv && nextVisitReminder) rv.value=nextVisitReminder.visit_date;
   loadRxPlan();

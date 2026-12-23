@@ -767,7 +767,7 @@ def create_clinic_visit():
     payload, err = _parse_visit_payload(data, require_date=True)
     if err:
         return jsonify({"error": err}), 400
-    status = payload.get("status", "done")
+    status = payload.get("status", "planned")
     with get_db() as conn:
         cur = conn.execute(
             """INSERT INTO clinic_visits
