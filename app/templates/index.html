@@ -2341,6 +2341,12 @@ function openVisitModal(status,id=null,presetDate=''){
   document.getElementById('visitModal').classList.add('open');
 }
 function closeVisitModal(){ document.getElementById('visitModal').classList.remove('open'); }
+function parseRemindDays(raw){
+  const s=String(raw==null?'':raw).trim();
+  if(s==='') return 3;
+  const n=parseInt(s,10);
+  return isNaN(n)?3:Math.max(0,Math.min(365,n));
+}
 async function saveVisit(){
   const id=document.getElementById('visitEditId').value;
   const status=document.getElementById('visitEditStatus').value||'done';
@@ -2350,7 +2356,7 @@ async function saveVisit(){
     hospital:document.getElementById('visitHospital').value,
     department:document.getElementById('visitDepartment').value,
     doctor:document.getElementById('visitDoctor').value,
-    remind_days:parseInt(document.getElementById('visitRemindDays').value)||3
+    remind_days:parseRemindDays(document.getElementById('visitRemindDays').value)
   };
   if(!body.visit_date){ toast('请选择复诊日期'); return; }
   if(status==='done'){
