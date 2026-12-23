@@ -252,8 +252,8 @@ def get_medicines():
 
 @app.route("/api/medicines", methods=["POST"])
 def add_medicine():
-    data = request.get_json()
-    name = data.get("name", "").strip()
+    data = request.get_json() or {}
+    name = (data.get("name") or "").strip()
     if not name:
         return jsonify({"error": "药品名称不能为空"}), 400
 
@@ -278,12 +278,15 @@ def add_medicine():
 
 @app.route("/api/medicines/<int:med_id>", methods=["PUT"])
 def update_medicine(med_id):
-    data = request.get_json()
+    data = request.get_json() or {}
+    name = (data.get("name") or "").strip()
+    if not name:
+        return jsonify({"error": "药品名称不能为空"}), 400
     with get_db() as conn:
         conn.execute(
             """UPDATE medicines SET name=?, unit=?, stock=?, low_stock=?, daily_dose=?, notes=?,
                per_pack=?, pack_unit=?, updated_at=datetime('now','localtime') WHERE id=?""",
-            (data["name"], data.get("unit", "片"), data.get("stock", 0),
+            (name, data.get("unit", "片"), data.get("stock", 0),
              data.get("low_stock", 3), data.get("daily_dose", 1),
              data.get("notes", ""), data.get("per_pack"), data.get("pack_unit", "盒"), med_id)
         )
@@ -827,6 +830,12 @@ def update_clinic_visit(visit_id):
         )
         if merged["status"] == "done" and merged["next_visit_date"]:
             _sync_next_reminder(conn, merged["next_visit_date"], merged["remind_days"], merged.get("notice_note"))
+        elif merged["status"] == "done" and existing["next_visit_date"] and not merged["next_visit_date"]:
+            # v3.0.7 修复：清空 done 记录的下次复诊日期时，删除同日期的孤儿提醒
+            conn.execute(
+                "DELETE FROM clinic_visits WHERE status='planned' AND visit_date=?",
+                (existing["next_visit_date"],)
+            )
         row = conn.execute("SELECT * FROM clinic_visits WHERE id=?", (visit_id,)).fetchone()
     return jsonify(row_to_dict(row))
 
@@ -925,7 +934,9 @@ def restore_json():
                 conn.execute(f"INSERT OR REPLACE INTO {table_name} ({col_str}) VALUES ({placeholders})", vals)
 
         restore_table("medicines", data.get("medicines", []))
-        restore_table("medicine_photos", data.get("medicine_photos", []))
+        # v3.0.7 修复：照片表跳过 id——旧备份可能含重复行，带 id 恢复会撞
+        # (medicine_id, filename) 唯一索引；跳过 id 后靠 UNIQUE 约束天然去重
+        restore_table("medicine_photos", data.get("medicine_photos", []), skip_id=True)
         restore_table("dose_schedules", data.get("dose_schedules", []))
         restore_table("med_logs", data.get("med_logs", []))
         restore_table("bp_records", data.get("bp_records", []))
