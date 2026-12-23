@@ -43,6 +43,17 @@ def get_db():
     return conn
 
 
+def _sync_medicine_photo_field(conn, med_id):
+    """保持 medicines.photo 与 medicine_photos 首张有效图片一致（今日服药页依赖此字段）"""
+    rows = conn.execute(
+        "SELECT filename FROM medicine_photos WHERE medicine_id=? ORDER BY id",
+        (med_id,)
+    ).fetchall()
+    first = next((r["filename"] for r in rows
+                  if os.path.exists(os.path.join(UPLOAD_FOLDER, r["filename"]))), None)
+    conn.execute("UPDATE medicines SET photo=? WHERE id=?", (first, med_id))
+
+
 def init_db():
     with get_db() as conn:
         conn.executescript("""
@@ -167,6 +178,9 @@ def init_db():
             conn.execute("ALTER TABLE clinic_visits ADD COLUMN notice_note TEXT")
         except sqlite3.OperationalError:
             pass  # 列已存在
+        # v3.0.4-20261223 修复：清理失效的旧 medicines.photo，同步为多图表首张有效图片
+        for row in conn.execute("SELECT id FROM medicines").fetchall():
+            _sync_medicine_photo_field(conn, row["id"])
     print(f"[DB] 数据库初始化完成: {DB_PATH}")
 
 
@@ -205,7 +219,10 @@ def get_medicines():
         for p in photos:
             photo_map.setdefault(p["medicine_id"], []).append(p["filename"])
         for m in meds:
-            m["photos"] = photo_map.get(m["id"], [])
+            valid_photos = [p for p in photo_map.get(m["id"], [])
+                            if os.path.exists(os.path.join(UPLOAD_FOLDER, p))]
+            m["photos"] = valid_photos
+            m["photo"] = valid_photos[0] if valid_photos else None
             # 计算剩余天数
             daily = m.get("daily_dose") or 0
             if daily > 0:
@@ -319,6 +336,7 @@ def upload_medicine_photo(med_id):
             "INSERT INTO medicine_photos (medicine_id, filename) VALUES (?, ?)",
             (med_id, filename)
         )
+        _sync_medicine_photo_field(conn, med_id)
     return jsonify({"photo": filename, "url": f"/static/uploads/{filename}"}), 201
 
 
@@ -340,10 +358,12 @@ def delete_medicine_photo(med_id, filename):
             "DELETE FROM medicine_photos WHERE medicine_id=? AND filename=?",
             (med_id, safe)
         )
-    try:
-        os.remove(os.path.join(UPLOAD_FOLDER, safe))
-    except FileNotFoundError:
-        pass
+        # 先删文件再同步首图，避免把即将删除的文件选为首图
+        try:
+            os.remove(os.path.join(UPLOAD_FOLDER, safe))
+        except FileNotFoundError:
+            pass
+        _sync_medicine_photo_field(conn, med_id)
     return jsonify({"message": "已删除"})
 
 
@@ -897,6 +917,8 @@ def restore_json():
         restore_table("bp_records", data.get("bp_records", []))
         restore_table("bowel_records", data.get("bowel_records", []))
         restore_table("clinic_visits", data.get("clinic_visits", []))
+        for row in conn.execute("SELECT id FROM medicines").fetchall():
+            _sync_medicine_photo_field(conn, row["id"])
 
     return jsonify({"message": "数据恢复成功", "backup_time": data.get("backup_time", "未知")})
 

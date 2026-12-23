@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>🏥 健康追踪</title>
-<meta name="version" content="3.0.3-20261223">
+<meta name="version" content="3.0.4-20261223">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
 <style>
@@ -229,6 +229,8 @@ textarea{resize:vertical;min-height:70px}
 .img-preview-overlay{position:fixed;inset:0;background:rgba(0,0,0,.85);
   z-index:600;display:flex;align-items:center;justify-content:center;cursor:pointer}
 .img-preview-overlay img{max-width:90vw;max-height:90vh;border-radius:12px}
+/* 隐藏文件输入但保留手机浏览器手势触发兼容 */
+.hidden-file-input{position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;pointer-events:none}
 /* ── 进度条 ── */
 .progress-bar{height:8px;background:var(--border);border-radius:4px;overflow:hidden;margin-top:6px}
 .progress-fill{height:100%;border-radius:4px;transition:width .4s}
@@ -759,8 +761,8 @@ textarea{resize:vertical;min-height:70px}
       <div style="display:flex;align-items:center;gap:12px;margin-top:6px">
         <div id="medPhotoPreview" class="med-photo-placeholder">📷</div>
         <div>
-          <input type="file" id="medPhotoFile" accept="image/*" style="display:none" onchange="previewMedPhoto(this)">
-          <button class="btn btn-ghost btn-sm" onclick="document.getElementById('medPhotoFile').click()">选择图片</button>
+          <input type="file" id="medPhotoFile" accept="image/*" class="hidden-file-input" onchange="previewMedPhoto(this)">
+          <button class="btn btn-ghost btn-sm" onclick="triggerEditPhoto()">选择图片</button>
           <p style="font-size:12px;color:var(--muted);margin-top:6px">支持 JPG/PNG/WebP，最大 16MB</p>
         </div>
       </div>
@@ -841,6 +843,9 @@ textarea{resize:vertical;min-height:70px}
 <div id="imgPreviewOverlay" class="img-preview-overlay" style="display:none" onclick="this.style.display='none'">
   <img id="imgPreviewSrc" src="" alt="">
 </div>
+
+<!-- 药品照片快捷上传：静态 DOM 由用户手势直接触发，兼容手机浏览器 -->
+<input type="file" id="quickPhotoInput" accept="image/*" class="hidden-file-input" onchange="handleQuickPhotoChange(this)">
 
 <!-- 吐司提示 -->
 <div id="toast"></div>
@@ -1031,8 +1036,8 @@ async function loadTodayMeds(){
                       background:${taken?'#f0fdf4':'#fff'};cursor:pointer;transition:all .15s"
                onclick="openTakeModal(${med.id},'${s.period}','${s.label||meta.label}',${s.dose},${s.id})">
             <!-- 药品图标 -->
-            ${med.photo
-              ? `<img src="/static/uploads/${med.photo}" style="width:44px;height:44px;border-radius:10px;object-fit:cover;flex-shrink:0">`
+            ${((med.photos&&med.photos.length)?med.photos[0]:med.photo)
+              ? `<img src="/static/uploads/${((med.photos&&med.photos.length)?med.photos[0]:med.photo)}" style="width:44px;height:44px;border-radius:10px;object-fit:cover;flex-shrink:0">`
               : `<div style="width:44px;height:44px;border-radius:10px;background:#f1f5f9;display:flex;align-items:center;justify-content:center;font-size:24px;flex-shrink:0">💊</div>`}
             <!-- 药品信息 -->
             <div style="flex:1;min-width:0">
@@ -1645,22 +1650,31 @@ async function confirmStock(){
   } catch(e){ toast('❌ '+e.message); }
 }
 
-// 照片上传（v2.9.4 多图：每药最多 3 张）
-function uploadPhotoFor(medId){
-  const input=document.createElement('input');
-  input.type='file'; input.accept='image/*';
-  input.onchange=async()=>{
-    if(!input.files.length) return;
-    const fd=new FormData(); fd.append('photo',input.files[0]);
-    try{
-      const res=await fetch(`/api/medicines/${medId}/photos`,{method:'POST',body:fd});
-      const data=await res.json().catch(()=>({}));
-      if(!res.ok){ toast('❌ '+(data.error||'上传失败')); return; }
-      toast('✅ 照片上传成功');
-      loadStock();
-    } catch(e){ toast('❌ 上传失败'); }
-  };
+// 照片上传（v2.9.4 多图：每药最多 3 张；静态 input 兼容手机浏览器）
+let pendingPhotoMedId=null;
+function triggerEditPhoto(){
+  const input=document.getElementById('medPhotoFile');
+  input.value='';
   input.click();
+}
+function uploadPhotoFor(medId){
+  pendingPhotoMedId=medId;
+  const input=document.getElementById('quickPhotoInput');
+  input.value='';
+  input.click();
+}
+async function handleQuickPhotoChange(input){
+  const medId=pendingPhotoMedId;
+  if(!medId || !input.files.length) return;
+  const fd=new FormData(); fd.append('photo',input.files[0]);
+  try{
+    const res=await fetch(`/api/medicines/${medId}/photos`,{method:'POST',body:fd});
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok){ toast('❌ '+(data.error||'上传失败')); return; }
+    toast('✅ 照片上传成功');
+    await loadStock();
+    if(currentPage==='meds') await loadTodayMeds();
+  } catch(e){ toast('❌ 上传失败'); }
 }
 
 // 删除单张照片（v2.9.4）
@@ -1670,7 +1684,8 @@ async function deletePhoto(medId, filename){
     const res=await fetch(`/api/medicines/${medId}/photos/${filename}`,{method:'DELETE'});
     if(!res.ok){ const d=await res.json().catch(()=>({})); toast('❌ '+(d.error||'删除失败')); return; }
     toast('✅ 已删除');
-    loadStock();
+    await loadStock();
+    if(currentPage==='meds') await loadTodayMeds();
   } catch(e){ toast('❌ 删除失败'); }
 }
 
