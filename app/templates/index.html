@@ -304,6 +304,21 @@ textarea{resize:vertical;min-height:70px}
 .tab-dot{position:absolute;top:7px;margin-left:26px;width:7px;height:7px;
   border-radius:50%;background:var(--danger);border:1.5px solid #fff}
 .tab-item{position:relative}
+/* ── 今日页复诊日期提示条（位于服药日历上方） ── */
+.today-visit-banner{background:linear-gradient(135deg,#f5f3ff,#eff6ff);
+  border:1.5px solid #c4b5fd;border-radius:14px;padding:12px 14px;
+  margin-bottom:12px;display:flex;align-items:center;gap:10px;cursor:pointer;
+  box-shadow:0 2px 10px rgba(139,92,246,.1);transition:transform .15s}
+.today-visit-banner:active{transform:scale(.99)}
+.today-visit-banner .tvb-ico{font-size:22px;flex-shrink:0}
+.today-visit-banner .tvb-body{flex:1;min-width:0}
+.today-visit-banner .tvb-main{font-size:14px;font-weight:700;color:#5b21b6}
+.today-visit-banner .tvb-main b{font-size:17px;color:#6d28d9}
+.today-visit-banner .tvb-sub{font-size:12px;color:var(--muted);margin-top:2px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.today-visit-banner .tvb-arrow{color:#8b5cf6;font-size:18px;font-weight:800}
+.today-visit-banner.empty{background:#f8fafc;border:1.5px dashed var(--border);box-shadow:none}
+.today-visit-banner.empty .tvb-main{color:var(--muted);font-size:13px;font-weight:600}
 </style>
 </head>
 <body>
@@ -330,6 +345,9 @@ textarea{resize:vertical;min-height:70px}
 
 <!-- ═══ 今日服药页（含默认收起的日历） ═══ -->
 <div class="page active" id="page-meds">
+  <!-- v3.0 复诊日期提示：位于服药日历上方 -->
+  <div id="todayVisitBanner"></div>
+
   <!-- v3.0 日历折叠条：默认收起，点击展开 -->
   <div class="calendar-fold" id="calendarFold">
     <div class="fold-header" onclick="toggleCalendarFold()">
@@ -378,11 +396,15 @@ textarea{resize:vertical;min-height:70px}
     <button class="btn btn-primary btn-sm" onclick="openAddMedModal()">＋ 添加药品</button>
   </div>
   <div class="seg-tabs" id="drugSegTabs">
-    <button class="seg-btn active" onclick="drugSegSwitch('stock',this)">库存与开药清单</button>
-    <button class="seg-btn" onclick="drugSegSwitch('plan',this)">服药计划</button>
+    <button class="seg-btn active" onclick="drugSegSwitch('plan',this)">服药计划</button>
+    <button class="seg-btn" onclick="drugSegSwitch('stock',this)">库存与开药清单</button>
   </div>
 
-  <div class="seg-pane active" id="drugPaneStock">
+  <div class="seg-pane active" id="drugPanePlan">
+    <div id="scheduleList"></div>
+  </div>
+
+  <div class="seg-pane" id="drugPaneStock">
     <div class="card" id="rxPlanCard" style="margin-bottom:16px">
       <div class="card-title"><span class="ico">📋</span>复诊开药清单<span style="font-size:12px;color:var(--muted);font-weight:400;margin-left:6px">按复诊日起 N 天算药量</span></div>
       <div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap;align-items:flex-end">
@@ -404,19 +426,14 @@ textarea{resize:vertical;min-height:70px}
     </div>
     <div id="stockList"></div>
   </div>
-
-  <div class="seg-pane" id="drugPanePlan">
-    <div id="scheduleList"></div>
-  </div>
 </div>
 
-<!-- ═══ 复诊提醒与记录页（v3.0 新增） ═══ -->
+<!-- ═══ 复诊记录与提醒页（v3.0 新增） ═══ -->
 <div class="page" id="page-visit">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
     <h2 style="font-size:18px;font-weight:800">🏥 复诊</h2>
     <button class="btn btn-primary btn-sm" onclick="openVisitModal('done')">＋ 复诊记录</button>
   </div>
-  <div id="visitCountdown"></div>
   <div class="seg-tabs" id="visitSegTabs">
     <button class="seg-btn active" onclick="visitSegSwitch('history',this)">复诊记录</button>
     <button class="seg-btn" onclick="visitSegSwitch('plans',this)">待复诊提醒</button>
@@ -859,7 +876,7 @@ function switchPage(name){
     b.classList.toggle('active', b.textContent.includes(navMap[name]||''));
   });
   if(name==='meds'){ loadTodayMeds(); if(calendarOpen) loadCalendar(); }
-  if(name==='drugs'){ loadStock(); loadSchedule(); loadRxPlan(); }
+  if(name==='drugs'){ loadSchedule(); loadStock(); }
   if(name==='visit') loadClinicVisits();
   if(name==='bp') loadBP();
   if(name==='bowel') loadBowel();
@@ -2230,27 +2247,29 @@ async function loadClinicVisits(){
   if(calendarOpen) loadCalendar();
 }
 function renderVisitCountdown(){
-  const box=document.getElementById('visitCountdown');
+  const box=document.getElementById('todayVisitBanner');
+  if(!box) return;
   if(!nextVisitReminder){
-    box.innerHTML=`<div class="card" style="text-align:center">
-      <div style="font-size:32px;margin-bottom:8px">📅</div>
-      <div style="font-weight:700;margin-bottom:6px">暂无待复诊提醒</div>
-      <div class="muted" style="margin-bottom:12px">添加下次复诊日期后，这里会显示倒计时</div>
-      <button class="btn btn-primary btn-sm" onclick="openVisitModal('planned')">＋ 添加复诊提醒</button>
+    box.innerHTML=`<div class="today-visit-banner empty" onclick="openVisitModal('planned')">
+      <span class="tvb-ico">🏥</span>
+      <div class="tvb-body"><div class="tvb-main">未设置下次复诊日期 · 点击添加</div></div>
+      <span class="tvb-arrow">›</span>
     </div>`;
     return;
   }
   const v=nextVisitReminder, diff=daysUntil(v.visit_date);
-  const num=diff>0?diff:(diff===0?'今天':`已过 ${Math.abs(diff)} 天`);
-  const meta=[v.hospital,v.department,v.doctor].filter(Boolean).join(' · ');
-  box.innerHTML=`<div class="visit-countdown">
-    <div class="vc-top"><span>⏰ 下次复诊提醒</span><span class="vc-pill">提前 ${v.remind_days!=null?v.remind_days:3} 天提醒</span></div>
-    <div class="vc-num">${num}${typeof num==='number'?'<small>天后</small>':''}</div>
-    <div class="vc-meta">${v.visit_date}${meta?'<br>'+escHtml(meta):''}</div>
-    <div class="vc-btns">
-      <button class="vc-btn light" onclick="goRxPlanFromVisit()">📋 算药量 / 开药清单</button>
-      <button class="vc-btn ghost" onclick="openVisitModal('done')">✍️ 记一次复诊</button>
+  const main=diff>0
+    ? `距下次复诊还有 <b>${diff}</b> 天`
+    : (diff===0?'<b>今天复诊</b>':`复诊已过 <b>${Math.abs(diff)}</b> 天`);
+  const meta=[v.visit_date,[v.hospital,v.department,v.doctor].filter(Boolean).join(' · ')]
+    .filter(Boolean).join(' · ');
+  box.innerHTML=`<div class="today-visit-banner" onclick="switchPage('visit')">
+    <span class="tvb-ico">🏥</span>
+    <div class="tvb-body">
+      <div class="tvb-main">${main}</div>
+      <div class="tvb-sub">${escHtml(meta)}</div>
     </div>
+    <span class="tvb-arrow">›</span>
   </div>`;
 }
 function renderVisitItem(v){
@@ -2346,7 +2365,7 @@ async function deleteVisit(id){
 }
 function goRxPlanFromVisit(){
   switchPage('drugs');
-  drugSegSwitch('stock',document.querySelector('#drugSegTabs .seg-btn'));
+  drugSegSwitch('stock',document.querySelectorAll('#drugSegTabs .seg-btn')[1]);
   const rv=document.getElementById('rxVisitDate');
   if(rv && nextVisitReminder) rv.value=nextVisitReminder.visit_date;
   loadRxPlan();
