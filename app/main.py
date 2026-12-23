@@ -144,6 +144,20 @@ def init_db():
                 FOREIGN KEY (medicine_id) REFERENCES medicines(id) ON DELETE CASCADE
             )
         """)
+        # v3.0.6 迁移：先清理多次部署累积的重复记录，再建 (medicine_id, filename)
+        # 唯一索引——之后 INSERT OR IGNORE 才真正防重（v3.0~v3.0.5 期间无唯一约束，
+        # 每次部署重建容器都重复插入 medicines.photo 字段的值，导致照片重复显示）
+        conn.execute(
+            "DELETE FROM medicine_photos WHERE id NOT IN "
+            "(SELECT MIN(id) FROM medicine_photos GROUP BY medicine_id, filename)"
+        )
+        try:
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_mp_med_file "
+                "ON medicine_photos(medicine_id, filename)"
+            )
+        except sqlite3.OperationalError:
+            pass  # 索引已存在或数据冲突
         old_photos = conn.execute("SELECT id, photo FROM medicines WHERE photo IS NOT NULL AND photo != ''").fetchall()
         for row in old_photos:
             # 仅当文件真实存在才迁移，避免显示裂图
