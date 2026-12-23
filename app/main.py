@@ -141,6 +141,26 @@ def init_db():
                     "INSERT OR IGNORE INTO medicine_photos (medicine_id, filename) VALUES (?, ?)",
                     (row["id"], row["photo"])
                 )
+        # v3.0-20261223 迁移：复诊提醒与复诊记录（planned=待复诊提醒，done=已完成记录）
+        conn.executescript("""
+            CREATE TABLE IF NOT EXISTS clinic_visits (
+                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                visit_date      TEXT NOT NULL,   -- YYYY-MM-DD 复诊/预约日期
+                status          TEXT NOT NULL DEFAULT 'planned',  -- planned / done
+                hospital        TEXT,
+                department      TEXT,
+                doctor          TEXT,
+                condition_note  TEXT,            -- 病情 / 诊断
+                med_change      TEXT,            -- 用药调整（仅文字记录，不联动改药品配置）
+                advice          TEXT,            -- 医嘱与备注
+                next_visit_date TEXT,            -- 下次复诊日期（done 记录填写后自动生成提醒）
+                remind_days     INTEGER DEFAULT 3,
+                created_at      TEXT DEFAULT (datetime('now','localtime')),
+                updated_at      TEXT DEFAULT (datetime('now','localtime'))
+            );
+            CREATE INDEX IF NOT EXISTS idx_clinic_visits_date ON clinic_visits(visit_date);
+            CREATE INDEX IF NOT EXISTS idx_clinic_visits_status ON clinic_visits(status);
+        """)
     print(f"[DB] 数据库初始化完成: {DB_PATH}")
 
 
@@ -625,6 +645,160 @@ def bowel_stats():
 
 
 # ═══════════════════════════════════════════════════════════════════════
+# 复诊提醒与复诊记录 API（v3.0-20261223）
+# ═══════════════════════════════════════════════════════════════════════
+
+VISIT_TEXT_FIELDS = ("hospital", "department", "doctor", "condition_note", "med_change", "advice")
+
+
+def _sync_next_reminder(conn, next_visit_date, remind_days):
+    """复诊记录填写下次复诊日期时，自动创建或更新对应待复诊提醒（按日期去重）"""
+    existing = conn.execute(
+        "SELECT id FROM clinic_visits WHERE status='planned' AND visit_date=?",
+        (next_visit_date,)
+    ).fetchone()
+    if existing:
+        conn.execute(
+            "UPDATE clinic_visits SET remind_days=?, updated_at=datetime('now','localtime') WHERE id=?",
+            (remind_days, existing["id"])
+        )
+    else:
+        conn.execute(
+            "INSERT INTO clinic_visits (visit_date, status, remind_days) VALUES (?, 'planned', ?)",
+            (next_visit_date, remind_days)
+        )
+
+
+def _parse_visit_payload(data, require_date=False):
+    """校验并规范化复诊接口入参，返回 (payload, error_msg)"""
+    payload = {}
+    visit_date = (data.get("visit_date") or "").strip()
+    if require_date or visit_date:
+        try:
+            date.fromisoformat(visit_date)
+        except ValueError:
+            return None, "visit_date 格式应为 YYYY-MM-DD"
+        payload["visit_date"] = visit_date
+
+    status = data.get("status")
+    if status is not None:
+        if status not in ("planned", "done"):
+            return None, "status 应为 planned 或 done"
+        payload["status"] = status
+
+    next_date = (data.get("next_visit_date") or "").strip() or None
+    if next_date:
+        try:
+            date.fromisoformat(next_date)
+        except ValueError:
+            return None, "next_visit_date 格式应为 YYYY-MM-DD"
+    payload["next_visit_date"] = next_date
+
+    try:
+        payload["remind_days"] = max(0, min(365, int(data.get("remind_days", 3))))
+    except (TypeError, ValueError):
+        payload["remind_days"] = 3
+
+    for key in VISIT_TEXT_FIELDS:
+        if key in data:
+            payload[key] = (data.get(key) or "").strip() or None
+    return payload, None
+
+
+@app.route("/api/clinic-visits", methods=["GET"])
+def get_clinic_visits():
+    """复诊提醒与历史记录；next_reminder 取最近一次待复诊（优先未来，否则最近过期）"""
+    status = request.args.get("status")
+    with get_db() as conn:
+        if status in ("planned", "done"):
+            rows = conn.execute(
+                "SELECT * FROM clinic_visits WHERE status=? ORDER BY visit_date DESC, id DESC",
+                (status,)
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM clinic_visits ORDER BY visit_date DESC, id DESC"
+            ).fetchall()
+        today = date.today().isoformat()
+        upcoming = conn.execute(
+            "SELECT * FROM clinic_visits WHERE status='planned' AND visit_date>=? "
+            "ORDER BY visit_date ASC LIMIT 1", (today,)
+        ).fetchone()
+        if not upcoming:
+            upcoming = conn.execute(
+                "SELECT * FROM clinic_visits WHERE status='planned' "
+                "ORDER BY visit_date DESC LIMIT 1"
+            ).fetchone()
+    return jsonify({"visits": rows_to_list(rows), "next_reminder": row_to_dict(upcoming)})
+
+
+@app.route("/api/clinic-visits", methods=["POST"])
+def create_clinic_visit():
+    """新增待复诊提醒或复诊记录；done 记录填 next_visit_date 时自动生成提醒"""
+    data = request.get_json() or {}
+    payload, err = _parse_visit_payload(data, require_date=True)
+    if err:
+        return jsonify({"error": err}), 400
+    status = payload.get("status", "done")
+    with get_db() as conn:
+        cur = conn.execute(
+            """INSERT INTO clinic_visits
+               (visit_date, status, hospital, department, doctor, condition_note,
+                med_change, advice, next_visit_date, remind_days)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (payload["visit_date"], status,
+             payload.get("hospital"), payload.get("department"), payload.get("doctor"),
+             payload.get("condition_note"), payload.get("med_change"), payload.get("advice"),
+             payload.get("next_visit_date") if status == "done" else None,
+             payload["remind_days"])
+        )
+        visit_id = cur.lastrowid
+        if status == "done" and payload.get("next_visit_date"):
+            _sync_next_reminder(conn, payload["next_visit_date"], payload["remind_days"])
+        row = conn.execute("SELECT * FROM clinic_visits WHERE id=?", (visit_id,)).fetchone()
+    return jsonify(row_to_dict(row)), 201
+
+
+@app.route("/api/clinic-visits/<int:visit_id>", methods=["PUT"])
+def update_clinic_visit(visit_id):
+    """编辑复诊提醒或记录"""
+    with get_db() as conn:
+        existing = conn.execute("SELECT * FROM clinic_visits WHERE id=?", (visit_id,)).fetchone()
+        if not existing:
+            return jsonify({"error": "记录不存在"}), 404
+        data = request.get_json() or {}
+        payload, err = _parse_visit_payload(data)
+        if err:
+            return jsonify({"error": err}), 400
+        merged = dict(existing)
+        merged.update(payload)
+        conn.execute(
+            """UPDATE clinic_visits SET
+               visit_date=?, status=?, hospital=?, department=?, doctor=?,
+               condition_note=?, med_change=?, advice=?, next_visit_date=?,
+               remind_days=?, updated_at=datetime('now','localtime')
+               WHERE id=?""",
+            (merged["visit_date"], merged["status"], merged["hospital"], merged["department"],
+             merged["doctor"], merged["condition_note"], merged["med_change"], merged["advice"],
+             merged["next_visit_date"], merged["remind_days"], visit_id)
+        )
+        if merged["status"] == "done" and merged["next_visit_date"]:
+            _sync_next_reminder(conn, merged["next_visit_date"], merged["remind_days"])
+        row = conn.execute("SELECT * FROM clinic_visits WHERE id=?", (visit_id,)).fetchone()
+    return jsonify(row_to_dict(row))
+
+
+@app.route("/api/clinic-visits/<int:visit_id>", methods=["DELETE"])
+def delete_clinic_visit(visit_id):
+    """删除复诊提醒或记录"""
+    with get_db() as conn:
+        cur = conn.execute("DELETE FROM clinic_visits WHERE id=?", (visit_id,))
+        if cur.rowcount == 0:
+            return jsonify({"error": "记录不存在"}), 404
+    return jsonify({"message": "已删除"})
+
+
+# ═══════════════════════════════════════════════════════════════════════
 # 数据备份与恢复
 # ═══════════════════════════════════════════════════════════════════════
 
@@ -641,6 +815,7 @@ def backup_json():
             "bp_records": rows_to_list(conn.execute("SELECT * FROM bp_records").fetchall()),
             "bowel_records": rows_to_list(conn.execute("SELECT * FROM bowel_records").fetchall()),
             "medicine_photos": rows_to_list(conn.execute("SELECT * FROM medicine_photos").fetchall()),
+            "clinic_visits": rows_to_list(conn.execute("SELECT * FROM clinic_visits").fetchall()),
         }
 
     buf = io.BytesIO(json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
@@ -654,7 +829,7 @@ def backup_json():
 def backup_csv():
     """CSV 导出（血压数据）"""
     table = request.args.get("table", "bp_records")
-    allowed = {"bp_records", "med_logs", "bowel_records", "medicines"}
+    allowed = {"bp_records", "med_logs", "bowel_records", "medicines", "clinic_visits"}
     if table not in allowed:
         return jsonify({"error": "不支持的表"}), 400
 
@@ -690,7 +865,8 @@ def restore_json():
 
     with get_db() as conn:
         # 清空现有数据
-        for table in ["med_logs", "dose_schedules", "medicine_photos", "medicines", "bp_records", "bowel_records"]:
+        for table in ["med_logs", "dose_schedules", "medicine_photos", "medicines",
+                      "bp_records", "bowel_records", "clinic_visits"]:
             conn.execute(f"DELETE FROM {table}")
 
         # 恢复数据（跳过 id，让数据库自增）
@@ -710,6 +886,7 @@ def restore_json():
         restore_table("med_logs", data.get("med_logs", []))
         restore_table("bp_records", data.get("bp_records", []))
         restore_table("bowel_records", data.get("bowel_records", []))
+        restore_table("clinic_visits", data.get("clinic_visits", []))
 
     return jsonify({"message": "数据恢复成功", "backup_time": data.get("backup_time", "未知")})
 

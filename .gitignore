@@ -20,3 +20,7 @@ data/*.db-wal
 # 服务器日志
 server.err
 server.log
+
+# 本地版本备份与界面方案预览
+backup/
+preview/

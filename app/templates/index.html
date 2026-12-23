@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>🏥 健康追踪</title>
-<meta name="version" content="2.9.4">
+<meta name="version" content="3.0-20261223">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
 <style>
@@ -243,6 +243,67 @@ textarea{resize:vertical;min-height:70px}
 .quick-log-btn:active{transform:scale(.97)}
 /* 遮罩点击 */
 .close-on-click{cursor:pointer}
+/* ── v3.0-20261223 顶栏备份入口 ── */
+.topbar-actions{display:flex;align-items:center;gap:8px}
+.topbar-icon-btn{background:rgba(255,255,255,.2);border:none;color:#fff;
+  width:38px;height:38px;border-radius:10px;font-size:19px;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;transition:background .15s}
+.topbar-icon-btn:hover{background:rgba(255,255,255,.32)}
+/* ── 今日页折叠日历 ── */
+.calendar-fold{background:var(--card);border:1.5px dashed #bfdbfe;border-radius:var(--radius);
+  margin-bottom:16px;box-shadow:var(--shadow);overflow:hidden}
+.fold-header{padding:13px 16px;display:flex;align-items:center;cursor:pointer;
+  user-select:none;gap:8px}
+.fold-header .fold-ico{font-size:19px}
+.fold-header .fold-title{font-size:15px;font-weight:700}
+.fold-header .fold-tip{font-size:12px;color:var(--muted);margin-left:auto}
+.fold-header .fold-arrow{font-size:16px;color:var(--primary);font-weight:800;transition:transform .2s}
+.calendar-fold.open .fold-arrow{transform:rotate(180deg)}
+.fold-content{display:none;padding:0 16px 16px;border-top:1px solid var(--border)}
+.calendar-fold.open .fold-content{display:block}
+.calendar-fold .cal-nav{padding-top:12px}
+.cal-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-bottom:12px}
+.cal-legend i{display:inline-block;width:12px;height:12px;border-radius:4px;
+  vertical-align:middle;margin-right:4px}
+.cal-day.visit-date{box-shadow:inset 0 -4px 0 #8b5cf6}
+.cal-day.visit-date::after{content:'🏥';position:absolute;bottom:0;right:2px;font-size:9px}
+/* ── 分段切换 ── */
+.seg-tabs{display:flex;background:var(--border);border-radius:11px;padding:3px;margin-bottom:14px}
+.seg-btn{flex:1;border:none;background:transparent;padding:9px 6px;border-radius:8px;
+  font-size:14px;font-weight:700;color:var(--muted);cursor:pointer;transition:all .15s}
+.seg-btn.active{background:var(--card);color:var(--primary);box-shadow:0 1px 5px rgba(0,0,0,.1)}
+.seg-pane{display:none}
+.seg-pane.active{display:block}
+/* ── 复诊提醒与记录 ── */
+.visit-countdown{background:linear-gradient(135deg,#8b5cf6,var(--primary));color:#fff;
+  border-radius:var(--radius);padding:18px;margin-bottom:14px;
+  box-shadow:0 4px 16px rgba(139,92,246,.28)}
+.vc-top{display:flex;justify-content:space-between;align-items:center;
+  font-size:13px;opacity:.95;gap:8px}
+.vc-pill{background:rgba(255,255,255,.22);border:1px solid rgba(255,255,255,.45);
+  border-radius:20px;padding:2px 10px;font-size:11px;font-weight:600;white-space:nowrap}
+.vc-num{font-size:34px;font-weight:800;margin:8px 0 2px;line-height:1.1}
+.vc-num small{font-size:14px;font-weight:500;margin-left:3px}
+.vc-meta{font-size:13px;opacity:.95;line-height:1.6}
+.vc-btns{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.vc-btn{flex:1;min-width:130px;border:none;border-radius:9px;padding:9px 8px;
+  font-size:13px;font-weight:700;cursor:pointer}
+.vc-btn.light{background:#fff;color:#6d28d9}
+.vc-btn.ghost{background:rgba(255,255,255,.2);color:#fff;border:1px solid rgba(255,255,255,.5)}
+.visit-item{background:var(--card);border-radius:var(--radius);padding:15px;
+  margin-bottom:12px;box-shadow:var(--shadow);border:1px solid var(--border)}
+.visit-item.planned{border-color:#c4b5fd;background:#faf5ff}
+.visit-item .v-head{display:flex;align-items:center;justify-content:space-between;
+  gap:8px;margin-bottom:8px;flex-wrap:wrap}
+.visit-item .v-date{font-size:15px;font-weight:800}
+.visit-item .v-line{font-size:13px;color:#475569;line-height:1.75}
+.visit-item .v-line b{color:var(--text)}
+.visit-item .v-tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.visit-item .v-actions{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+.tag-purple{background:#ede9fe;color:#5b21b6}
+.tab-dot{position:absolute;top:7px;margin-left:26px;width:7px;height:7px;
+  border-radius:50%;background:var(--danger);border:1.5px solid #fff}
+.tab-item{position:relative}
 </style>
 </head>
 <body>
@@ -254,20 +315,49 @@ textarea{resize:vertical;min-height:70px}
     <div class="date-info" id="topDate"></div>
   </div>
   <nav class="desktop-nav">
-    <button class="nav-btn active" onclick="switchPage('meds')">💊 服药</button>
-    <button class="nav-btn" onclick="switchPage('schedule')">📋 计划</button>
-    <button class="nav-btn" onclick="switchPage('stock')">📦 库存</button>
-    <button class="nav-btn" onclick="switchPage('calendar')">📅 日历</button>
+    <button class="nav-btn active" onclick="switchPage('meds')">💊 今日</button>
+    <button class="nav-btn" onclick="switchPage('drugs')">📦 药品</button>
+    <button class="nav-btn" onclick="switchPage('visit')">🏥 复诊</button>
     <button class="nav-btn" onclick="switchPage('bp')">❤️ 血压</button>
     <button class="nav-btn" onclick="switchPage('bowel')">🚽 大便</button>
-    <button class="nav-btn" onclick="switchPage('backup')">💾 备份</button>
   </nav>
+  <div class="topbar-actions">
+    <button class="topbar-icon-btn" onclick="openBackupModal()" title="数据备份与恢复">💾</button>
+  </div>
 </div>
 
 <!-- 页面内容 -->
 
-<!-- ═══ 服药记录页 ═══ -->
+<!-- ═══ 今日服药页（含默认收起的日历） ═══ -->
 <div class="page active" id="page-meds">
+  <!-- v3.0 日历折叠条：默认收起，点击展开 -->
+  <div class="calendar-fold" id="calendarFold">
+    <div class="fold-header" onclick="toggleCalendarFold()">
+      <span class="fold-ico">📅</span>
+      <span class="fold-title">服药日历</span>
+      <span class="fold-tip" id="foldTip">点击展开查看打卡与复诊日</span>
+      <span class="fold-arrow">▾</span>
+    </div>
+    <div class="fold-content">
+      <div class="cal-nav">
+        <button class="cal-nav-btn" onclick="calPrev()">‹</button>
+        <span id="calTitle" style="font-size:16px;font-weight:800"></span>
+        <button class="cal-nav-btn" onclick="calNext()">›</button>
+      </div>
+      <div class="cal-legend">
+        <span><i style="background:#bbf7d0"></i>全服</span>
+        <span><i style="background:#fde68a"></i>部分</span>
+        <span><i style="background:#fecaca"></i>漏服</span>
+        <span><i style="background:#ede9fe;border:1px solid #8b5cf6"></i>复诊日</span>
+      </div>
+      <div class="calendar-grid" id="calGrid"></div>
+      <div class="card" id="calDayDetail" style="display:none;margin:12px 0 0;box-shadow:none">
+        <div class="card-title"><span class="ico">📋</span><span id="calDetailTitle"></span></div>
+        <div id="calDetailContent"></div>
+      </div>
+    </div>
+  </div>
+
   <div class="card">
     <div class="card-title"><span class="ico">💊</span>今日服药</div>
     <div id="todayDateLabel" style="font-size:14px;color:var(--muted);margin-bottom:14px"></div>
@@ -281,63 +371,58 @@ textarea{resize:vertical;min-height:70px}
   </div>
 </div>
 
-<!-- ═══ 服药计划页 ═══ -->
-<div class="page" id="page-schedule">
-  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
-    <h2 style="font-size:18px;font-weight:800">📋 服药计划</h2>
-  </div>
-  <div id="scheduleList"></div>
-</div>
-
-<!-- ═══ 库存管理页 ═══ -->
-<div class="page" id="page-stock">
-  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
-    <h2 style="font-size:18px;font-weight:800">📦 药品库存</h2>
+<!-- ═══ 药品页（服药计划 + 库存管理合并） ═══ -->
+<div class="page" id="page-drugs">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+    <h2 style="font-size:18px;font-weight:800">📦 药品</h2>
     <button class="btn btn-primary btn-sm" onclick="openAddMedModal()">＋ 添加药品</button>
   </div>
-  <div class="card" id="rxPlanCard" style="margin-bottom:16px">
-    <div class="card-title"><span class="ico">📋</span>复诊开药清单<span style="font-size:12px;color:var(--muted);font-weight:400;margin-left:6px">按复诊日起 N 天算药量</span></div>
-    <div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap;align-items:flex-end">
-      <div class="form-group" style="flex:1;min-width:150px">
-        <label>复诊日期</label>
-        <input type="date" id="rxVisitDate">
-      </div>
-      <div class="form-group" style="flex:0 0 auto">
-        <label>药量天数</label>
-        <select id="rxDays">
-          <option value="30" selected>30 天</option>
-          <option value="60">60 天</option>
-          <option value="90">90 天</option>
-        </select>
-      </div>
-      <button class="btn btn-primary" onclick="loadRxPlan()">计算</button>
-    </div>
-    <div id="rxPlanResult"></div>
+  <div class="seg-tabs" id="drugSegTabs">
+    <button class="seg-btn active" onclick="drugSegSwitch('stock',this)">库存与开药清单</button>
+    <button class="seg-btn" onclick="drugSegSwitch('plan',this)">服药计划</button>
   </div>
-  <div id="stockList"></div>
+
+  <div class="seg-pane active" id="drugPaneStock">
+    <div class="card" id="rxPlanCard" style="margin-bottom:16px">
+      <div class="card-title"><span class="ico">📋</span>复诊开药清单<span style="font-size:12px;color:var(--muted);font-weight:400;margin-left:6px">按复诊日起 N 天算药量</span></div>
+      <div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap;align-items:flex-end">
+        <div class="form-group" style="flex:1;min-width:150px">
+          <label>复诊日期（默认取自复诊提醒）</label>
+          <input type="date" id="rxVisitDate" onchange="this.dataset.userSet='1'">
+        </div>
+        <div class="form-group" style="flex:0 0 auto">
+          <label>药量天数</label>
+          <select id="rxDays">
+            <option value="30" selected>30 天</option>
+            <option value="60">60 天</option>
+            <option value="90">90 天</option>
+          </select>
+        </div>
+        <button class="btn btn-primary" onclick="loadRxPlan()">计算</button>
+      </div>
+      <div id="rxPlanResult"></div>
+    </div>
+    <div id="stockList"></div>
+  </div>
+
+  <div class="seg-pane" id="drugPanePlan">
+    <div id="scheduleList"></div>
+  </div>
 </div>
 
-<!-- ═══ 日历页 ═══ -->
-<div class="page" id="page-calendar">
-  <div class="card">
-    <div class="cal-nav">
-      <button class="cal-nav-btn" onclick="calPrev()">‹</button>
-      <span id="calTitle" style="font-size:17px;font-weight:800"></span>
-      <button class="cal-nav-btn" onclick="calNext()">›</button>
-    </div>
-    <!-- 图例 -->
-    <div style="display:flex;gap:14px;margin-bottom:14px;font-size:12px;flex-wrap:wrap">
-      <span><span style="display:inline-block;width:14px;height:14px;background:#bbf7d0;border-radius:4px;vertical-align:middle;margin-right:4px"></span>全服</span>
-      <span><span style="display:inline-block;width:14px;height:14px;background:#fde68a;border-radius:4px;vertical-align:middle;margin-right:4px"></span>部分</span>
-      <span><span style="display:inline-block;width:14px;height:14px;background:#fecaca;border-radius:4px;vertical-align:middle;margin-right:4px"></span>漏服</span>
-    </div>
-    <div class="calendar-grid" id="calGrid"></div>
+<!-- ═══ 复诊提醒与记录页（v3.0 新增） ═══ -->
+<div class="page" id="page-visit">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+    <h2 style="font-size:18px;font-weight:800">🏥 复诊</h2>
+    <button class="btn btn-primary btn-sm" onclick="openVisitModal('done')">＋ 复诊记录</button>
   </div>
-  <!-- 当日详情 -->
-  <div class="card" id="calDayDetail" style="display:none">
-    <div class="card-title"><span class="ico">📋</span><span id="calDetailTitle"></span></div>
-    <div id="calDetailContent"></div>
+  <div id="visitCountdown"></div>
+  <div class="seg-tabs" id="visitSegTabs">
+    <button class="seg-btn active" onclick="visitSegSwitch('history',this)">复诊记录</button>
+    <button class="seg-btn" onclick="visitSegSwitch('plans',this)">待复诊提醒</button>
   </div>
+  <div class="seg-pane active" id="visitPaneHistory"><div id="visitHistoryList"></div></div>
+  <div class="seg-pane" id="visitPanePlans"><div id="visitPlansList"></div></div>
 </div>
 
 <!-- ═══ 血压心率页 ═══ -->
@@ -434,67 +519,122 @@ textarea{resize:vertical;min-height:70px}
   </div>
 </div>
 
-<!-- ═══ 备份页 ═══ -->
-<div class="page" id="page-backup">
-  <div class="card">
-    <div class="card-title"><span class="ico">💾</span>数据备份与恢复</div>
-    <div class="backup-grid">
-      <div class="backup-card">
-        <div class="backup-icon">📦</div>
-        <h3>JSON 完整备份</h3>
-        <p>导出全部数据，支持完整恢复</p>
-        <button class="btn btn-primary btn-block" onclick="downloadJSON()">⬇ 下载 JSON</button>
-      </div>
-      <div class="backup-card">
-        <div class="backup-icon">📊</div>
-        <h3>CSV 导出</h3>
-        <p>选择数据表导出为 CSV</p>
-        <select id="csvTable" style="margin-bottom:10px">
-          <option value="bp_records">血压记录</option>
-          <option value="med_logs">服药记录</option>
-          <option value="bowel_records">大便记录</option>
-          <option value="medicines">药品信息</option>
-        </select>
-        <button class="btn btn-success btn-block" onclick="downloadCSV()">⬇ 下载 CSV</button>
-      </div>
+<!-- ─── 备份与恢复 Modal（v3.0 从底栏移至顶栏 💾） ─── -->
+<div class="modal-overlay" id="backupModal">
+  <div class="modal">
+    <div class="modal-title">
+      <span>💾 数据备份与恢复</span>
+      <button class="modal-close" onclick="closeBackupModal()">✕</button>
     </div>
-    <div class="divider"></div>
-    <div class="backup-card" style="text-align:left;background:#fff7ed;border-color:#fed7aa">
-      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
-        <span style="font-size:28px">🔄</span>
-        <div>
-          <h3 style="font-size:15px">从 JSON 恢复数据</h3>
-          <p style="font-size:13px;color:var(--muted)">⚠️ 将覆盖现有所有数据，请谨慎操作</p>
+    <div class="card" style="margin-bottom:0;box-shadow:none">
+      <div class="backup-grid">
+        <div class="backup-card">
+          <div class="backup-icon">📦</div>
+          <h3>JSON 完整备份</h3>
+          <p>导出全部数据，支持完整恢复</p>
+          <button class="btn btn-primary btn-block" onclick="downloadJSON()">⬇ 下载 JSON</button>
+        </div>
+        <div class="backup-card">
+          <div class="backup-icon">📊</div>
+          <h3>CSV 导出</h3>
+          <p>选择数据表导出为 CSV</p>
+          <select id="csvTable" style="margin-bottom:10px">
+            <option value="bp_records">血压记录</option>
+            <option value="med_logs">服药记录</option>
+            <option value="bowel_records">大便记录</option>
+            <option value="medicines">药品信息</option>
+            <option value="clinic_visits">复诊提醒与记录</option>
+          </select>
+          <button class="btn btn-success btn-block" onclick="downloadCSV()">⬇ 下载 CSV</button>
         </div>
       </div>
-      <input type="file" id="restoreFile" accept=".json" style="margin-bottom:10px">
-      <button class="btn btn-warning btn-block" onclick="restoreData()">⬆ 恢复数据</button>
+      <div class="divider"></div>
+      <div class="backup-card" style="text-align:left;background:#fff7ed;border-color:#fed7aa">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
+          <span style="font-size:28px">🔄</span>
+          <div>
+            <h3 style="font-size:15px">从 JSON 恢复数据</h3>
+            <p style="font-size:13px;color:var(--muted)">⚠️ 将覆盖现有所有数据，请谨慎操作</p>
+          </div>
+        </div>
+        <input type="file" id="restoreFile" accept=".json" style="margin-bottom:10px">
+        <button class="btn btn-warning btn-block" onclick="restoreData()">⬆ 恢复数据</button>
+      </div>
     </div>
   </div>
 </div>
 
-<!-- ─── 底部 Tab ─── -->
+<!-- ─── 复诊提醒 / 复诊记录 Modal ─── -->
+<div class="modal-overlay" id="visitModal">
+  <div class="modal">
+    <div class="modal-title">
+      <span id="visitModalTitle">✍️ 新增复诊记录</span>
+      <button class="modal-close" onclick="closeVisitModal()">✕</button>
+    </div>
+    <input type="hidden" id="visitEditId">
+    <input type="hidden" id="visitEditStatus">
+    <div class="form-row">
+      <div class="form-group">
+        <label>复诊日期 *</label>
+        <input type="date" id="visitDate">
+      </div>
+      <div class="form-group" id="visitRemindDaysGroup">
+        <label>提前提醒（天）</label>
+        <input type="number" id="visitRemindDays" value="3" min="0" max="365">
+      </div>
+    </div>
+    <div class="form-row" id="visitBaseFields">
+      <div class="form-group"><label>医院</label><input type="text" id="visitHospital" placeholder="例：某某医院"></div>
+      <div class="form-group"><label>科室</label><input type="text" id="visitDepartment" placeholder="例：精神科"></div>
+    </div>
+    <div class="form-group" id="visitDoctorGroup">
+      <label>医生</label>
+      <input type="text" id="visitDoctor" placeholder="例：王医生">
+    </div>
+    <div id="visitRecordFields">
+      <div class="form-group">
+        <label>病情 / 诊断</label>
+        <textarea id="visitCondition" placeholder="本次症状、睡眠情况、副作用、诊断结论..."></textarea>
+      </div>
+      <div class="form-group">
+        <label>用药调整（文字记录，不会自动修改药品配置）</label>
+        <textarea id="visitMedChange" placeholder="例：氯氮平 1片→1.5片；停用某药；新增某药"></textarea>
+      </div>
+      <div class="form-group">
+        <label>医嘱与备注</label>
+        <textarea id="visitAdvice" placeholder="复查项目、注意事项..."></textarea>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>下次复诊日期（选填，填写后自动生成提醒）</label>
+          <input type="date" id="visitNextDate">
+        </div>
+        <div class="form-group" style="display:flex;align-items:flex-end">
+          <button type="button" class="btn btn-ghost btn-block" onclick="goRxPlanFromVisit()">📋 算药量</button>
+        </div>
+      </div>
+    </div>
+    <button class="btn btn-primary btn-block" style="padding:12px;font-size:15px" onclick="saveVisit()">保存</button>
+  </div>
+</div>
+
+<!-- ─── 底部 Tab（v3.0 精简为 5 个） ─── -->
 <nav class="tab-bar">
   <div class="tab-item active" onclick="switchPage('meds')">
-    <span class="icon">💊</span><span class="label">服药</span>
+    <span class="icon">💊</span><span class="label">今日</span>
   </div>
-  <div class="tab-item" onclick="switchPage('schedule')">
-    <span class="icon">📋</span><span class="label">计划</span>
+  <div class="tab-item" onclick="switchPage('drugs')">
+    <span class="icon">📦</span><span class="label">药品</span>
   </div>
-  <div class="tab-item" onclick="switchPage('stock')">
-    <span class="icon">📦</span><span class="label">库存</span>
-  </div>
-  <div class="tab-item" onclick="switchPage('calendar')">
-    <span class="icon">📅</span><span class="label">日历</span>
+  <div class="tab-item" onclick="switchPage('visit')">
+    <span class="icon">🏥</span><span class="label">复诊</span>
+    <span class="tab-dot" id="visitTabDot" style="display:none"></span>
   </div>
   <div class="tab-item" onclick="switchPage('bp')">
     <span class="icon">❤️</span><span class="label">血压</span>
   </div>
   <div class="tab-item" onclick="switchPage('bowel')">
     <span class="icon">🚽</span><span class="label">大便</span>
-  </div>
-  <div class="tab-item" onclick="switchPage('backup')">
-    <span class="icon">💾</span><span class="label">备份</span>
   </div>
 </nav>
 
@@ -666,6 +806,10 @@ let medicines = [];
 let currentPage = 'meds';
 let calYear, calMonth, calSelectedDate = null;
 let bpChartInstance = null;
+// v3.0 新增状态
+let clinicVisits = [];
+let nextVisitReminder = null;
+let calendarOpen = false;
 
 // ═══════════════════════════════════════════════════════════════════════
 // 工具函数
@@ -706,18 +850,17 @@ function switchPage(name){
   currentPage = name;
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
   document.getElementById('page-'+name).classList.add('active');
+  const tabs=['meds','drugs','visit','bp','bowel'];
   document.querySelectorAll('.tab-item').forEach((t,i)=>{
-    const tabs=['meds','schedule','stock','calendar','bp','bowel','backup'];
     t.classList.toggle('active', tabs[i]===name);
   });
+  const navMap={meds:'今日',drugs:'药品',visit:'复诊',bp:'血压',bowel:'大便'};
   document.querySelectorAll('.nav-btn').forEach(b=>{
-    const map={meds:'服药',stock:'库存',calendar:'日历',bp:'血压',bowel:'大便',backup:'备份'};
-    b.classList.toggle('active', b.textContent.includes(Object.values(map).find((v,i)=>Object.keys(map)[i]===name)||''));
+    b.classList.toggle('active', b.textContent.includes(navMap[name]||''));
   });
-  if(name==='meds') loadTodayMeds();
-  if(name==='schedule') loadSchedule();
-  if(name==='stock') loadStock();
-  if(name==='calendar') loadCalendar();
+  if(name==='meds'){ loadTodayMeds(); if(calendarOpen) loadCalendar(); }
+  if(name==='drugs'){ loadStock(); loadSchedule(); loadRxPlan(); }
+  if(name==='visit') loadClinicVisits();
   if(name==='bp') loadBP();
   if(name==='bowel') loadBowel();
 }
@@ -744,6 +887,7 @@ async function init(){
 
   await loadMedicines();
   loadTodayMeds();
+  loadClinicVisits();
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -1047,7 +1191,7 @@ async function loadStock(){
   await loadMedicines();
   // 复诊清单：默认复诊日期为今天（仅首次设置，保留用户选择）
   const rv = document.getElementById('rxVisitDate');
-  if(rv && !rv.value) rv.value = new Date().toISOString().slice(0,10);
+  if(rv && !rv.value) rv.value = todayStr();
   const container = document.getElementById('stockList');
   if(!medicines.length){
     container.innerHTML=`<div class="card"><div class="empty-state"><div class="empty-icon">📦</div><p>暂无药品，点击右上角添加</p></div></div>`;
@@ -1501,6 +1645,7 @@ async function loadCalendar(){
   const startWday=first.getDay(); // 0=Sun
   const daysInMonth=new Date(calYear,calMonth,0).getDate();
   const today=todayStr();
+  const visitDates=new Set(clinicVisits.filter(v=>v.status==='planned').map(v=>v.visit_date));
 
   let html='';
   // 星期头
@@ -1515,9 +1660,34 @@ async function loadCalendar(){
     const status=cal[ds]||'future';
     const isToday=ds===today;
     const isSelected=ds===calSelectedDate;
-    html+=`<div class="cal-day ${status}${isToday?' today':''}${isSelected?' selected':''}" onclick="showCalDay('${ds}')">${d}</div>`;
+    const isVisit=visitDates.has(ds);
+    html+=`<div class="cal-day ${status}${isToday?' today':''}${isSelected?' selected':''}${isVisit?' visit-date':''}" onclick="showCalDay('${ds}')">${d}</div>`;
   }
   document.getElementById('calGrid').innerHTML=html;
+}
+
+// v3.0 日历折叠：默认收起，点击展开并加载日历
+function toggleCalendarFold(){
+  calendarOpen=!calendarOpen;
+  const fold=document.getElementById('calendarFold');
+  fold.classList.toggle('open',calendarOpen);
+  document.getElementById('foldTip').textContent=calendarOpen?'点击收起日历':'点击展开查看打卡与复诊日';
+  if(calendarOpen) loadCalendar();
+}
+
+// v3.0 药品页 / 复诊页分段切换
+function drugSegSwitch(which,btn){
+  document.querySelectorAll('#drugSegTabs .seg-btn').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('drugPaneStock').classList.toggle('active',which==='stock');
+  document.getElementById('drugPanePlan').classList.toggle('active',which==='plan');
+  if(which==='stock'){ loadStock(); loadRxPlan(); } else loadSchedule();
+}
+function visitSegSwitch(which,btn){
+  document.querySelectorAll('#visitSegTabs .seg-btn').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('visitPaneHistory').classList.toggle('active',which==='history');
+  document.getElementById('visitPanePlans').classList.toggle('active',which==='plans');
 }
 
 function calPrev(){
@@ -2027,6 +2197,164 @@ async function deleteBowel(id){
 }
 
 // ═══════════════════════════════════════════════════════════════════════
+// 复诊提醒与记录（v3.0-20261223）
+// ═══════════════════════════════════════════════════════════════════════
+function escHtml(s){
+  return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function daysUntil(ds){
+  const [y,m,d]=ds.split('-').map(Number);
+  const t=new Date(); t.setHours(0,0,0,0);
+  return Math.round((new Date(y,m-1,d)-t)/86400000);
+}
+async function loadClinicVisits(){
+  try{
+    const data=await api('GET','/api/clinic-visits');
+    clinicVisits=data.visits||[];
+    nextVisitReminder=data.next_reminder||null;
+  }catch(e){ console.error(e); clinicVisits=[]; nextVisitReminder=null; }
+  // 开药清单的复诊日期默认取自最近一次待复诊提醒（用户手动选择后不再覆盖）
+  const rv=document.getElementById('rxVisitDate');
+  if(rv && nextVisitReminder && !rv.dataset.userSet) rv.value=nextVisitReminder.visit_date;
+  renderVisitCountdown();
+  renderVisitLists();
+  const dot=document.getElementById('visitTabDot');
+  if(dot){
+    let show=false;
+    if(nextVisitReminder){
+      const warn=nextVisitReminder.remind_days!=null?nextVisitReminder.remind_days:3;
+      show=daysUntil(nextVisitReminder.visit_date)<=warn;
+    }
+    dot.style.display=show?'block':'none';
+  }
+  if(calendarOpen) loadCalendar();
+}
+function renderVisitCountdown(){
+  const box=document.getElementById('visitCountdown');
+  if(!nextVisitReminder){
+    box.innerHTML=`<div class="card" style="text-align:center">
+      <div style="font-size:32px;margin-bottom:8px">📅</div>
+      <div style="font-weight:700;margin-bottom:6px">暂无待复诊提醒</div>
+      <div class="muted" style="margin-bottom:12px">添加下次复诊日期后，这里会显示倒计时</div>
+      <button class="btn btn-primary btn-sm" onclick="openVisitModal('planned')">＋ 添加复诊提醒</button>
+    </div>`;
+    return;
+  }
+  const v=nextVisitReminder, diff=daysUntil(v.visit_date);
+  const num=diff>0?diff:(diff===0?'今天':`已过 ${Math.abs(diff)} 天`);
+  const meta=[v.hospital,v.department,v.doctor].filter(Boolean).join(' · ');
+  box.innerHTML=`<div class="visit-countdown">
+    <div class="vc-top"><span>⏰ 下次复诊提醒</span><span class="vc-pill">提前 ${v.remind_days!=null?v.remind_days:3} 天提醒</span></div>
+    <div class="vc-num">${num}${typeof num==='number'?'<small>天后</small>':''}</div>
+    <div class="vc-meta">${v.visit_date}${meta?'<br>'+escHtml(meta):''}</div>
+    <div class="vc-btns">
+      <button class="vc-btn light" onclick="goRxPlanFromVisit()">📋 算药量 / 开药清单</button>
+      <button class="vc-btn ghost" onclick="openVisitModal('done')">✍️ 记一次复诊</button>
+    </div>
+  </div>`;
+}
+function renderVisitItem(v){
+  const diff=daysUntil(v.visit_date);
+  const badge=v.status==='done'
+    ? '<span class="tag tag-green">已完成</span>'
+    : `<span class="tag tag-purple">${diff>0?diff+' 天后':(diff===0?'今天':'已过期 '+Math.abs(diff)+' 天')}</span>`;
+  let lines='';
+  if(v.status==='done'){
+    const meta=[v.hospital,v.department,v.doctor].filter(Boolean).join(' · ');
+    lines=(meta?`<div class="v-line"><b>医院/科室：</b>${escHtml(meta)}</div>`:'')
+      +(v.condition_note?`<div class="v-line"><b>病情/诊断：</b>${escHtml(v.condition_note)}</div>`:'')
+      +(v.med_change?`<div class="v-line"><b>用药调整：</b>${escHtml(v.med_change)}</div>`:'')
+      +(v.advice?`<div class="v-line"><b>医嘱：</b>${escHtml(v.advice)}</div>`:'')
+      +(v.next_visit_date?`<div class="v-line"><b>下次复诊：</b>${v.next_visit_date}</div>`:'');
+  }else{
+    const remind=v.remind_days!=null?v.remind_days:3;
+    lines=`<div class="v-line">${escHtml([v.hospital,v.department,v.doctor].filter(Boolean).join(' · ')||'未填写医院/医生')}<br>提前 ${remind} 天提醒</div>`;
+  }
+  return `<div class="visit-item ${v.status==='planned'?'planned':''}">
+    <div class="v-head"><span class="v-date">${v.visit_date} ${v.status==='done'?'复诊':'待复诊'}</span>${badge}</div>
+    ${lines}
+    <div class="v-actions">
+      ${v.status==='planned'?`<button class="btn btn-primary btn-sm" onclick="openVisitModal('done',null,'${v.visit_date}')">✍️ 记录本次复诊</button>`:''}
+      <button class="btn btn-ghost btn-sm" onclick="openVisitModal('${v.status}',${v.id})">✏️ 编辑</button>
+      <button class="btn btn-danger btn-sm" onclick="deleteVisit(${v.id})">删除</button>
+    </div>
+  </div>`;
+}
+function renderVisitLists(){
+  const done=clinicVisits.filter(v=>v.status==='done');
+  const plans=clinicVisits.filter(v=>v.status==='planned').sort((a,b)=>a.visit_date.localeCompare(b.visit_date));
+  document.getElementById('visitHistoryList').innerHTML=done.length
+    ? done.map(renderVisitItem).join('')
+    : '<div class="card"><div class="empty-state"><div class="empty-icon">🏥</div><p>暂无复诊记录，复诊后可点击右上角记录</p></div></div>';
+  document.getElementById('visitPlansList').innerHTML=plans.length
+    ? plans.map(renderVisitItem).join('')
+    : '<div class="card"><div class="empty-state"><div class="empty-icon">📅</div><p>暂无待复诊提醒</p></div></div>';
+}
+function openVisitModal(status,id=null,presetDate=''){
+  const isPlanned=status==='planned';
+  const editing=id!=null;
+  const v=editing?clinicVisits.find(x=>x.id===id):null;
+  document.getElementById('visitEditId').value=editing?id:'';
+  document.getElementById('visitEditStatus').value=status;
+  document.getElementById('visitModalTitle').textContent=
+    (editing?'✏️ 编辑':'')+(isPlanned?'⏰ 待复诊提醒':'✍️ 复诊记录');
+  document.getElementById('visitDate').value=v?v.visit_date:(presetDate||todayStr());
+  document.getElementById('visitHospital').value=v?(v.hospital||''):'';
+  document.getElementById('visitDepartment').value=v?(v.department||''):'';
+  document.getElementById('visitDoctor').value=v?(v.doctor||''):'';
+  document.getElementById('visitRemindDays').value=v?(v.remind_days!=null?v.remind_days:3):3;
+  document.getElementById('visitCondition').value=v?(v.condition_note||''):'';
+  document.getElementById('visitMedChange').value=v?(v.med_change||''):'';
+  document.getElementById('visitAdvice').value=v?(v.advice||''):'';
+  document.getElementById('visitNextDate').value=v?(v.next_visit_date||''):'';
+  document.getElementById('visitRecordFields').style.display=isPlanned?'none':'block';
+  document.getElementById('visitModal').classList.add('open');
+}
+function closeVisitModal(){ document.getElementById('visitModal').classList.remove('open'); }
+async function saveVisit(){
+  const id=document.getElementById('visitEditId').value;
+  const status=document.getElementById('visitEditStatus').value||'done';
+  const body={
+    visit_date:document.getElementById('visitDate').value,
+    status:status,
+    hospital:document.getElementById('visitHospital').value,
+    department:document.getElementById('visitDepartment').value,
+    doctor:document.getElementById('visitDoctor').value,
+    remind_days:parseInt(document.getElementById('visitRemindDays').value)||3
+  };
+  if(!body.visit_date){ toast('请选择复诊日期'); return; }
+  if(status==='done'){
+    body.condition_note=document.getElementById('visitCondition').value;
+    body.med_change=document.getElementById('visitMedChange').value;
+    body.advice=document.getElementById('visitAdvice').value;
+    body.next_visit_date=document.getElementById('visitNextDate').value;
+  }
+  try{
+    await api(id?'PUT':'POST', id?`/api/clinic-visits/${id}`:'/api/clinic-visits', body);
+    closeVisitModal();
+    toast(id?'✅ 已更新':'✅ 已保存');
+    await loadClinicVisits();
+  }catch(e){ toast('❌ '+e.message); }
+}
+async function deleteVisit(id){
+  if(!confirm('确定删除这条复诊提醒/记录吗？')) return;
+  try{
+    await api('DELETE',`/api/clinic-visits/${id}`);
+    toast('✅ 已删除');
+    loadClinicVisits();
+  }catch(e){ toast('❌ '+e.message); }
+}
+function goRxPlanFromVisit(){
+  switchPage('drugs');
+  drugSegSwitch('stock',document.querySelector('#drugSegTabs .seg-btn'));
+  const rv=document.getElementById('rxVisitDate');
+  if(rv && nextVisitReminder) rv.value=nextVisitReminder.visit_date;
+  loadRxPlan();
+}
+function openBackupModal(){ document.getElementById('backupModal').classList.add('open'); }
+function closeBackupModal(){ document.getElementById('backupModal').classList.remove('open'); }
+
+// ═══════════════════════════════════════════════════════════════════════
 // 备份与恢复
 // ═══════════════════════════════════════════════════════════════════════
 function downloadJSON(){
@@ -2047,6 +2375,7 @@ async function restoreData(){
     if(!res.ok) throw new Error(data.error);
     toast(`✅ 恢复成功！备份时间：${data.backup_time}`);
     await loadMedicines();
+    loadClinicVisits();
   } catch(e){ toast('❌ '+e.message); }
 }
 
