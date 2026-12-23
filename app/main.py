@@ -829,7 +829,8 @@ def backup_json():
 def backup_csv():
     """CSV 导出（血压数据）"""
     table = request.args.get("table", "bp_records")
-    allowed = {"bp_records", "med_logs", "bowel_records", "medicines", "clinic_visits"}
+    allowed = {"bp_records", "med_logs", "bowel_records", "medicines",
+               "dose_schedules", "medicine_photos", "clinic_visits"}
     if table not in allowed:
         return jsonify({"error": "不支持的表"}), 400
 
