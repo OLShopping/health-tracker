@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>🏥 健康追踪</title>
-<meta name="version" content="3.0.2-20261223">
+<meta name="version" content="3.0.3-20261223">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
 <style>
@@ -292,7 +292,6 @@ textarea{resize:vertical;min-height:70px}
 .vc-btn.ghost{background:rgba(255,255,255,.2);color:#fff;border:1px solid rgba(255,255,255,.5)}
 .visit-item{background:var(--card);border-radius:var(--radius);padding:15px;
   margin-bottom:12px;box-shadow:var(--shadow);border:1px solid var(--border)}
-.visit-item.planned{border-color:#c4b5fd;background:#faf5ff}
 .visit-item .v-head{display:flex;align-items:center;justify-content:space-between;
   gap:8px;margin-bottom:8px;flex-wrap:wrap}
 .visit-item .v-date{font-size:15px;font-weight:800}
@@ -304,20 +303,21 @@ textarea{resize:vertical;min-height:70px}
 .tab-dot{position:absolute;top:7px;margin-left:26px;width:7px;height:7px;
   border-radius:50%;background:var(--danger);border:1.5px solid #fff}
 .tab-item{position:relative}
-/* ── 今日页复诊日期提示条（位于服药日历上方） ──
+/* ── 今日页复诊提示条 / 复诊页待复诊提醒卡片：共用三态分级配色与三行格式 ──
    配色分级：>7天淡绿(默认) / 4–7天淡黄(.level-yellow) / ≤3天淡红(.level-red) */
-.today-visit-banner{background:linear-gradient(135deg,#ecfdf5,#f0fdf4);
+.today-visit-banner,.visit-item.planned{background:linear-gradient(135deg,#ecfdf5,#f0fdf4);
   border:1.5px solid #86efac;border-radius:14px;padding:12px 14px;
-  margin-bottom:12px;display:flex;align-items:center;gap:10px;cursor:pointer;
-  color:#065f46;box-shadow:0 2px 10px rgba(16,185,129,.08);transition:transform .15s}
+  margin-bottom:12px;color:#065f46;box-shadow:0 2px 10px rgba(16,185,129,.08)}
+.today-visit-banner{display:flex;align-items:center;gap:10px;cursor:pointer;transition:transform .15s}
 .today-visit-banner:active{transform:scale(.99)}
-.today-visit-banner .tvb-ico{font-size:22px;flex-shrink:0}
-.today-visit-banner .tvb-body{flex:1;min-width:0}
-.today-visit-banner .tvb-main{font-size:14px;font-weight:700;color:#065f46;
+.tvb-row{display:flex;align-items:center;gap:10px}
+.tvb-ico{font-size:22px;flex-shrink:0}
+.tvb-body{flex:1;min-width:0}
+.tvb-main{font-size:14px;font-weight:700;color:#065f46;
   display:flex;align-items:center;gap:6px;min-width:0}
-.today-visit-banner .tvb-count{flex-shrink:0;white-space:nowrap}
-.today-visit-banner .tvb-main b{font-size:17px;color:#047857}
-.today-visit-banner .tvb-sub{font-size:12px;color:#4b7f6c;margin-top:2px;
+.tvb-count{flex-shrink:0;white-space:nowrap}
+.tvb-main b{font-size:17px;color:#047857}
+.tvb-sub{font-size:12px;color:#4b7f6c;margin-top:2px;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* 复诊注意事项：日期/医院行下方独立成行，短文本静态显示，超长自动横向无缝滚动 */
 .tvb-note{margin-top:5px;padding:4px 8px;border-radius:7px;background:rgba(255,255,255,.62);
@@ -326,25 +326,26 @@ textarea{resize:vertical;min-height:70px}
 .tvb-note-track{display:inline-block;white-space:nowrap;vertical-align:bottom}
 .tvb-note.scrolling .tvb-note-track{animation:tvbMarquee var(--marquee-dur,16s) linear infinite}
 @keyframes tvbMarquee{0%{transform:translateX(0)}100%{transform:translateX(-50%)}}
-.today-visit-banner .tvb-arrow{color:#10b981;font-size:18px;font-weight:800}
+.tvb-arrow{color:#10b981;font-size:18px;font-weight:800}
 .tvb-pill{flex-shrink:0;background:#d1fae5;color:#047857;border-radius:20px;
   padding:3px 9px;font-size:11px;font-weight:700;white-space:nowrap}
-.today-visit-banner.level-yellow{background:linear-gradient(135deg,#fffbeb,#fefce8);
+.today-visit-banner.level-yellow,.visit-item.planned.level-yellow{background:linear-gradient(135deg,#fffbeb,#fefce8);
   border-color:#fcd34d;color:#92400e;box-shadow:0 2px 10px rgba(217,119,6,.09)}
-.today-visit-banner.level-yellow .tvb-main{color:#92400e}
-.today-visit-banner.level-yellow .tvb-main b{color:#b45309}
-.today-visit-banner.level-yellow .tvb-sub{color:#9a7b4f}
-.today-visit-banner.level-yellow .tvb-arrow{color:#d97706}
-.today-visit-banner.level-yellow .tvb-pill{background:#fef3c7;color:#b45309}
-.today-visit-banner.level-red{background:linear-gradient(135deg,#fef2f2,#fff1f2);
+.today-visit-banner.level-yellow .tvb-main,.visit-item.planned.level-yellow .tvb-main{color:#92400e}
+.today-visit-banner.level-yellow .tvb-main b,.visit-item.planned.level-yellow .tvb-main b{color:#b45309}
+.today-visit-banner.level-yellow .tvb-sub,.visit-item.planned.level-yellow .tvb-sub{color:#9a7b4f}
+.today-visit-banner.level-yellow .tvb-arrow,.visit-item.planned.level-yellow .tvb-arrow{color:#d97706}
+.today-visit-banner.level-yellow .tvb-pill,.visit-item.planned.level-yellow .tvb-pill{background:#fef3c7;color:#b45309}
+.today-visit-banner.level-red,.visit-item.planned.level-red{background:linear-gradient(135deg,#fef2f2,#fff1f2);
   border-color:#fca5a5;color:#991b1b;box-shadow:0 2px 10px rgba(239,68,68,.11)}
-.today-visit-banner.level-red .tvb-main{color:#991b1b}
-.today-visit-banner.level-red .tvb-main b{color:#dc2626}
-.today-visit-banner.level-red .tvb-sub{color:#a16868}
-.today-visit-banner.level-red .tvb-arrow{color:#ef4444}
-.today-visit-banner.level-red .tvb-pill{background:#fee2e2;color:#b91c1c}
+.today-visit-banner.level-red .tvb-main,.visit-item.planned.level-red .tvb-main{color:#991b1b}
+.today-visit-banner.level-red .tvb-main b,.visit-item.planned.level-red .tvb-main b{color:#dc2626}
+.today-visit-banner.level-red .tvb-sub,.visit-item.planned.level-red .tvb-sub{color:#a16868}
+.today-visit-banner.level-red .tvb-arrow,.visit-item.planned.level-red .tvb-arrow{color:#ef4444}
+.today-visit-banner.level-red .tvb-pill,.visit-item.planned.level-red .tvb-pill{background:#fee2e2;color:#b91c1c}
 .today-visit-banner.empty{background:#f8fafc;border:1.5px dashed var(--border);box-shadow:none}
 .today-visit-banner.empty .tvb-main{color:var(--muted);font-size:13px;font-weight:600}
+.visit-item.planned .v-actions{margin-top:10px;padding-top:10px;border-top:1px solid rgba(6,95,70,.12)}
 </style>
 </head>
 <body>
@@ -2276,6 +2277,26 @@ async function loadClinicVisits(){
   }
   if(calendarOpen) loadCalendar();
 }
+function renderVisitNoteHtml(note){
+  const s=(note||'').trim();
+  return s
+    ? `<div class="tvb-note" title="${escHtml(s)}"><span class="tvb-note-track" data-note="${escHtml(s)}">${escHtml(s)}</span></div>`
+    : '';
+}
+function initNoticeMarquees(root){
+  // 注意事项较长时自动横向无缝滚动（放慢速度便于阅读）
+  root.querySelectorAll('.tvb-note').forEach(noteEl=>{
+    const track=noteEl.querySelector('.tvb-note-track');
+    if(!track) return;
+    const note=(track.dataset.note||track.textContent||'').trim();
+    if(note && track.scrollWidth>noteEl.clientWidth+2){
+      const seg=`<span>${escHtml(note)}　·　</span>`;
+      track.innerHTML=seg+seg;
+      noteEl.style.setProperty('--marquee-dur',Math.max(12,Math.min(40,Math.ceil(note.length*1.1)))+'s');
+      noteEl.classList.add('scrolling');
+    }
+  });
+}
 function renderVisitCountdown(){
   const box=document.getElementById('todayVisitBanner');
   if(!box) return;
@@ -2297,58 +2318,60 @@ function renderVisitCountdown(){
     .filter(Boolean).join(' · ');
   const pill=inWindow?(diff<0?'已过提醒日':'已进入提醒期'):`提前 ${warn} 天提醒`;
   const levelCls=diff>7?'':(diff>3?' level-yellow':' level-red');
-  const note=(v.notice_note||'').trim();
-  const noteHtml=note
-    ? `<div class="tvb-note" title="${escHtml(note)}"><span class="tvb-note-track">${escHtml(note)}</span></div>`
-    : '';
   box.innerHTML=`<div class="today-visit-banner${levelCls}" onclick="switchPage('visit')">
     <span class="tvb-ico">🏥</span>
     <div class="tvb-body">
       <div class="tvb-main"><span class="tvb-count">${main}</span></div>
       <div class="tvb-sub">${escHtml(meta)}</div>
-      ${noteHtml}
+      ${renderVisitNoteHtml(v.notice_note)}
     </div>
     <span class="tvb-pill">${pill}</span>
     <span class="tvb-arrow">›</span>
   </div>`;
-  // 注意事项较长时自动横向无缝滚动（放慢速度便于阅读）
-  const noteEl=box.querySelector('.tvb-note');
-  if(noteEl){
-    const track=noteEl.querySelector('.tvb-note-track');
-    if(track.scrollWidth>noteEl.clientWidth+2){
-      const seg=`<span>${escHtml(note)}　·　</span>`;
-      track.innerHTML=seg+seg;
-      noteEl.style.setProperty('--marquee-dur',Math.max(12,Math.min(40,Math.ceil(note.length*1.1)))+'s');
-      noteEl.classList.add('scrolling');
-    }
-  }
+  initNoticeMarquees(box);
 }
 function renderVisitItem(v){
   const diff=daysUntil(v.visit_date);
-  const badge=v.status==='done'
-    ? '<span class="tag tag-green">已完成</span>'
-    : `<span class="tag tag-purple">${diff>0?diff+' 天后':(diff===0?'今天':'已过期 '+Math.abs(diff)+' 天')}</span>`;
-  let lines='';
-  if(v.status==='done'){
-    const meta=[v.hospital,v.department,v.doctor].filter(Boolean).join(' · ');
-    lines=(meta?`<div class="v-line"><b>医院/科室：</b>${escHtml(meta)}</div>`:'')
-      +(v.condition_note?`<div class="v-line"><b>病情/诊断：</b>${escHtml(v.condition_note)}</div>`:'')
-      +(v.med_change?`<div class="v-line"><b>用药调整：</b>${escHtml(v.med_change)}</div>`:'')
-      +(v.advice?`<div class="v-line"><b>医嘱：</b>${escHtml(v.advice)}</div>`:'')
-      +(v.next_visit_date?`<div class="v-line"><b>下次复诊：</b>${v.next_visit_date}</div>`:'');
-  }else{
-    const remind=v.remind_days!=null?v.remind_days:3;
-    lines=`<div class="v-line">${escHtml([v.hospital,v.department,v.doctor].filter(Boolean).join(' · ')||'未填写医院/医生')}<br>提前 ${remind} 天提醒</div>`;
-  }
-  const noticeLine=v.notice_note?`<div class="v-line"><b>复诊注意事项：</b>${escHtml(v.notice_note)}</div>`:'';
-  return `<div class="visit-item ${v.status==='planned'?'planned':''}">
-    <div class="v-head"><span class="v-date">${v.visit_date} ${v.status==='done'?'复诊':'待复诊'}</span>${badge}</div>
-    ${lines}${noticeLine}
-    <div class="v-actions">
+  const actions=`<div class="v-actions">
       ${v.status==='planned'?`<button class="btn btn-primary btn-sm" onclick="openVisitModal('done',null,'${v.visit_date}')">✍️ 记录本次复诊</button>`:''}
       <button class="btn btn-ghost btn-sm" onclick="openVisitModal('${v.status}',${v.id})">✏️ 编辑</button>
       <button class="btn btn-danger btn-sm" onclick="deleteVisit(${v.id})">删除</button>
-    </div>
+    </div>`;
+  if(v.status==='planned'){
+    // 与今日页复诊提示条一致：三态分级配色 + 三行格式 + 注意事项独立成行滚动
+    const warn=v.remind_days!=null?v.remind_days:3;
+    const inWindow=diff<=warn;
+    const pill=inWindow?(diff<0?'已过提醒日':'已进入提醒期'):`提前 ${warn} 天提醒`;
+    const levelCls=diff>7?'':(diff>3?' level-yellow':' level-red');
+    const main=diff>0
+      ? `距复诊还有 <b>${diff}</b> 天`
+      : (diff===0?'<b>今天复诊</b>':`复诊已过 <b>${Math.abs(diff)}</b> 天`);
+    const meta=[v.visit_date,[v.hospital,v.department,v.doctor].filter(Boolean).join(' · ')||'未填写医院/医生']
+      .filter(Boolean).join(' · ');
+    return `<div class="visit-item planned${levelCls}">
+      <div class="tvb-row">
+        <span class="tvb-ico">🏥</span>
+        <div class="tvb-body">
+          <div class="tvb-main"><span class="tvb-count">${main}</span></div>
+          <div class="tvb-sub">${escHtml(meta)}</div>
+          ${renderVisitNoteHtml(v.notice_note)}
+        </div>
+        <span class="tvb-pill">${pill}</span>
+      </div>
+      ${actions}
+    </div>`;
+  }
+  const meta=[v.hospital,v.department,v.doctor].filter(Boolean).join(' · ');
+  const lines=(meta?`<div class="v-line"><b>医院/科室：</b>${escHtml(meta)}</div>`:'')
+    +(v.condition_note?`<div class="v-line"><b>病情/诊断：</b>${escHtml(v.condition_note)}</div>`:'')
+    +(v.med_change?`<div class="v-line"><b>用药调整：</b>${escHtml(v.med_change)}</div>`:'')
+    +(v.advice?`<div class="v-line"><b>医嘱：</b>${escHtml(v.advice)}</div>`:'')
+    +(v.next_visit_date?`<div class="v-line"><b>下次复诊：</b>${v.next_visit_date}</div>`:'');
+  const noticeLine=v.notice_note?`<div class="v-line"><b>复诊注意事项：</b>${escHtml(v.notice_note)}</div>`:'';
+  return `<div class="visit-item">
+    <div class="v-head"><span class="v-date">${v.visit_date} 复诊</span><span class="tag tag-green">已完成</span></div>
+    ${lines}${noticeLine}
+    ${actions}
   </div>`;
 }
 function renderVisitLists(){
@@ -2357,9 +2380,11 @@ function renderVisitLists(){
   document.getElementById('visitHistoryList').innerHTML=done.length
     ? done.map(renderVisitItem).join('')
     : '<div class="card"><div class="empty-state"><div class="empty-icon">🏥</div><p>暂无复诊记录，复诊后可点击右上角记录</p></div></div>';
-  document.getElementById('visitPlansList').innerHTML=plans.length
+  const planBox=document.getElementById('visitPlansList');
+  planBox.innerHTML=plans.length
     ? plans.map(renderVisitItem).join('')
     : '<div class="card"><div class="empty-state"><div class="empty-icon">📅</div><p>暂无待复诊提醒</p></div></div>';
+  initNoticeMarquees(planBox);
 }
 function openVisitModal(status,id=null,presetDate=''){
   const isPlanned=status==='planned';
