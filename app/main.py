@@ -192,6 +192,21 @@ def init_db():
             conn.execute("ALTER TABLE clinic_visits ADD COLUMN notice_note TEXT")
         except sqlite3.OperationalError:
             pass  # 列已存在
+        # v3.0.8-20261224 迁移：待复诊提醒记录来源复诊记录 id，便于精确清理孤儿提醒
+        try:
+            conn.execute("ALTER TABLE clinic_visits ADD COLUMN source_visit_id INTEGER")
+        except sqlite3.OperationalError:
+            pass  # 列已存在
+        # 回填旧版已生成的提醒与对应 done 记录的关联（手工新建提醒仍保持 NULL）
+        conn.execute(
+            "UPDATE clinic_visits SET source_visit_id = ("
+            "  SELECT d.id FROM clinic_visits d WHERE d.status='done' "
+            "  AND d.next_visit_date=clinic_visits.visit_date "
+            "  ORDER BY d.id DESC LIMIT 1) "
+            "WHERE status='planned' AND source_visit_id IS NULL "
+            "AND EXISTS (SELECT 1 FROM clinic_visits d WHERE d.status='done' "
+            "  AND d.next_visit_date=clinic_visits.visit_date)"
+        )
         # v3.0.4-20261223 修复：清理失效的旧 medicines.photo，同步为多图表首张有效图片
         for row in conn.execute("SELECT id FROM medicines").fetchall():
             _sync_medicine_photo_field(conn, row["id"])
@@ -490,6 +505,44 @@ def add_med_log():
     return jsonify({"message": "记录成功"}), 201
 
 
+@app.route("/api/med-logs/<int:log_id>", methods=["PUT"])
+def update_med_log(log_id):
+    """编辑服药记录，并按旧值恢复、新值扣减同步库存差额"""
+    data = request.get_json() or {}
+    med_id = data.get("medicine_id")
+    try:
+        dose = float(data.get("dose", 1))
+    except (TypeError, ValueError):
+        return jsonify({"error": "dose 格式不正确"}), 400
+    if dose < 0:
+        return jsonify({"error": "dose 不能为负数"}), 400
+    taken_at = data.get("taken_at") or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    with get_db() as conn:
+        log = conn.execute("SELECT * FROM med_logs WHERE id=?", (log_id,)).fetchone()
+        if not log:
+            return jsonify({"error": "记录不存在"}), 404
+        med = conn.execute("SELECT id FROM medicines WHERE id=?", (med_id,)).fetchone()
+        if not med:
+            return jsonify({"error": "药品不存在"}), 404
+        # 先按原记录恢复库存，再按新记录扣减；更换药品时分别作用于旧药与新药
+        conn.execute(
+            "UPDATE medicines SET stock=stock+?, updated_at=datetime('now','localtime') WHERE id=?",
+            (log["dose"], log["medicine_id"])
+        )
+        conn.execute(
+            "UPDATE medicines SET stock=MAX(0,stock-?), updated_at=datetime('now','localtime') WHERE id=?",
+            (dose, med_id)
+        )
+        conn.execute(
+            """UPDATE med_logs SET medicine_id=?, schedule_id=?, taken_at=?, date=?,
+               period=?, dose=?, note=? WHERE id=?""",
+            (med_id, data.get("schedule_id"), taken_at, taken_at[:10],
+             data.get("period", ""), dose, data.get("note", ""), log_id)
+        )
+    return jsonify({"message": "更新成功"})
+
+
 @app.route("/api/med-logs/<int:log_id>", methods=["DELETE"])
 def delete_med_log(log_id):
     with get_db() as conn:
@@ -694,13 +747,14 @@ def bowel_stats():
 VISIT_TEXT_FIELDS = ("hospital", "department", "doctor", "condition_note", "med_change", "advice", "notice_note")
 
 
-def _sync_next_reminder(conn, next_visit_date, remind_days, notice_note=None):
+def _sync_next_reminder(conn, next_visit_date, remind_days, notice_note=None, source_visit_id=None):
     """复诊记录填写下次复诊日期时，自动创建或更新对应待复诊提醒（按日期去重）"""
     existing = conn.execute(
         "SELECT id FROM clinic_visits WHERE status='planned' AND visit_date=?",
         (next_visit_date,)
     ).fetchone()
     if existing:
+        # 已有提醒（可能为用户手工创建）不改写来源，避免误关联后被清理
         conn.execute(
             "UPDATE clinic_visits SET remind_days=?, notice_note=COALESCE(?, notice_note), "
             "updated_at=datetime('now','localtime') WHERE id=?",
@@ -708,9 +762,9 @@ def _sync_next_reminder(conn, next_visit_date, remind_days, notice_note=None):
         )
     else:
         conn.execute(
-            "INSERT INTO clinic_visits (visit_date, status, remind_days, notice_note) "
-            "VALUES (?, 'planned', ?, ?)",
-            (next_visit_date, remind_days, notice_note)
+            "INSERT INTO clinic_visits (visit_date, status, remind_days, notice_note, source_visit_id) "
+            "VALUES (?, 'planned', ?, ?, ?)",
+            (next_visit_date, remind_days, notice_note, source_visit_id)
         )
 
 
@@ -800,7 +854,8 @@ def create_clinic_visit():
         )
         visit_id = cur.lastrowid
         if status == "done" and payload.get("next_visit_date"):
-            _sync_next_reminder(conn, payload["next_visit_date"], payload["remind_days"], payload.get("notice_note"))
+            _sync_next_reminder(conn, payload["next_visit_date"], payload["remind_days"],
+                                payload.get("notice_note"), source_visit_id=visit_id)
         row = conn.execute("SELECT * FROM clinic_visits WHERE id=?", (visit_id,)).fetchone()
     return jsonify(row_to_dict(row)), 201
 
@@ -828,14 +883,15 @@ def update_clinic_visit(visit_id):
              merged["doctor"], merged["condition_note"], merged["med_change"], merged["advice"],
              merged.get("notice_note"), merged["next_visit_date"], merged["remind_days"], visit_id)
         )
-        if merged["status"] == "done" and merged["next_visit_date"]:
-            _sync_next_reminder(conn, merged["next_visit_date"], merged["remind_days"], merged.get("notice_note"))
-        elif merged["status"] == "done" and existing["next_visit_date"] and not merged["next_visit_date"]:
-            # v3.0.7 修复：清空 done 记录的下次复诊日期时，删除同日期的孤儿提醒
+        # v3.0.8 修复：仅清理由本条记录生成的旧提醒，不按日期广删手工创建的提醒
+        if existing["next_visit_date"] and existing["next_visit_date"] != merged["next_visit_date"]:
             conn.execute(
-                "DELETE FROM clinic_visits WHERE status='planned' AND visit_date=?",
-                (existing["next_visit_date"],)
+                "DELETE FROM clinic_visits WHERE status='planned' AND source_visit_id=? AND visit_date=?",
+                (visit_id, existing["next_visit_date"])
             )
+        if merged["status"] == "done" and merged["next_visit_date"]:
+            _sync_next_reminder(conn, merged["next_visit_date"], merged["remind_days"],
+                                merged.get("notice_note"), source_visit_id=visit_id)
         row = conn.execute("SELECT * FROM clinic_visits WHERE id=?", (visit_id,)).fetchone()
     return jsonify(row_to_dict(row))
 

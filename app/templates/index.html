@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>🏥 健康追踪</title>
-<meta name="version" content="3.0.7-20261223">
+<meta name="version" content="3.0.8-20261224">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
 <style>
@@ -1551,6 +1551,7 @@ function openEditMedModal(id){
   buildScheduleEditor(med.schedules||[]);
 
   const preview = document.getElementById('medPhotoPreview');
+  preview.onclick = null;   // v3.0.8：清除无照片分支残留的点击处理器，避免误传到上一个药品
   const photos = med.photos||[];
   if(photos.length){
     preview.className='photo-strip';
@@ -1600,22 +1601,28 @@ async function saveMedicine(){
     if(editId){
       await api('PUT',`/api/medicines/${editId}`,data);
       medId=editId;
-      toast('✅ 更新成功');
     } else {
       const res=await api('POST','/api/medicines',data);
       medId=res.id;
-      toast('✅ 添加成功');
     }
-    // 上传照片（v2.9.4 多图接口）
+    // 上传照片（v3.0.8：校验后端响应，超限/格式错误不再静默吞掉）
+    let photoErr = null;
     const fileInput=document.getElementById('medPhotoFile');
     if(fileInput.files.length){
       const fd=new FormData();
       fd.append('photo',fileInput.files[0]);
-      await fetch(`/api/medicines/${medId}/photos`,{method:'POST',body:fd});
+      let res;
+      try{
+        res = await fetch(`/api/medicines/${medId}/photos`,{method:'POST',body:fd});
+      }catch(e){ throw new Error('照片上传失败：网络异常'); }
+      const j = await res.json().catch(()=>({}));
+      if(!res.ok) photoErr = j.error || `HTTP ${res.status}`;
     }
     closeMedModal();
     await loadStock();
     if(currentPage==='meds') loadTodayMeds();
+    if(photoErr) toast('⚠️ 药品信息已保存，照片上传失败：'+photoErr, 4000);
+    else toast(editId ? '✅ 更新成功' : '✅ 添加成功');
   } catch(e){ toast('❌ '+e.message); }
 }
 
