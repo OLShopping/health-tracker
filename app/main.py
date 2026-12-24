@@ -411,19 +411,12 @@ def adjust_stock(med_id):
     return jsonify({"stock": row["stock"] if row else 0})
 
 
+RX_TARGET_DAYS = 35  # v3.1：库存算药量基准 35 天，宁可多一点不要少
+
+
 @app.route("/api/rx-plan", methods=["GET"])
 def get_rx_plan():
-    """复诊开药清单：从复诊日起 N 天的用药需求 vs 当前库存，给出各药需开几盒"""
-    visit_date_str = request.args.get("visit_date") or date.today().isoformat()
-    try:
-        date.fromisoformat(visit_date_str)
-    except ValueError:
-        return jsonify({"error": "visit_date 格式应为 YYYY-MM-DD"}), 400
-    try:
-        days = max(1, min(365, int(request.args.get("days", 30))))
-    except (TypeError, ValueError):
-        days = 30
-
+    """库存算药量：纯按当前库存与每日用量，以 35 天量为基准给出建议开几盒（与复诊排期无关）"""
     with get_db() as conn:
         meds = rows_to_list(conn.execute(
             "SELECT id, name, unit, stock, per_pack, pack_unit FROM medicines ORDER BY id"
@@ -435,29 +428,39 @@ def get_rx_plan():
         ).fetchall():
             daily[row["medicine_id"]] = row["total"] or 0
 
-    meds_out, pending = [], []
+    today = date.today()
+    meds_out, pending, enough = [], [], []
     for m in meds:
         per_day = daily.get(m["id"], 0)
         if per_day <= 0:
             continue  # 停用药品不计入
-        need = per_day * days
-        gap = need - (m["stock"] or 0)
-        if gap <= 0:
-            continue  # 库存充足，不显示
-        if not m["per_pack"] or m["per_pack"] <= 0:
-            pending.append({"id": m["id"], "name": m["name"], "unit": m["unit"],
-                            "per_day": per_day, "need": need, "stock": m["stock"] or 0})
-            continue
-        packs = math.ceil(gap / m["per_pack"])
-        meds_out.append({
+        stock = m["stock"] or 0
+        need = per_day * RX_TARGET_DAYS
+        gap = max(0, need - stock)
+        base = {
             "id": m["id"], "name": m["name"], "unit": m["unit"],
+            "per_day": per_day, "stock": stock,
+            "days_left": round(stock / per_day, 1),
+            "exhaust_date": (today + timedelta(days=int(stock // per_day))).isoformat(),
+            "need": round(need, 4), "gap": round(gap, 4),
             "per_pack": m["per_pack"], "pack_unit": m["pack_unit"] or "盒",
-            "per_day": per_day, "need": need,
-            "stock": m["stock"] or 0, "gap": gap,
-            "packs": packs, "extra": packs * m["per_pack"] - gap,
+        }
+        if gap <= 0:
+            enough.append(base)
+            continue
+        if not m["per_pack"] or m["per_pack"] <= 0:
+            pending.append(base)
+            continue
+        packs = math.ceil(round(gap / m["per_pack"], 6))
+        after = stock + packs * m["per_pack"]
+        base.update({
+            "packs": packs, "extra": round(packs * m["per_pack"] - gap, 4),
+            "days_after": round(after / per_day, 1),
+            "end_date": (today + timedelta(days=int(after // per_day))).isoformat(),
         })
-    return jsonify({"visit_date": visit_date_str, "days": days,
-                    "meds": meds_out, "pending_fill": pending})
+        meds_out.append(base)
+    return jsonify({"target_days": RX_TARGET_DAYS, "date": today.isoformat(),
+                    "meds": meds_out, "pending_fill": pending, "enough": enough})
 
 
 # ═══════════════════════════════════════════════════════════════════════

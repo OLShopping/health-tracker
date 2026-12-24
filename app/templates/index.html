@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>🏥 健康追踪</title>
-<meta name="version" content="3.0.8-20261224">
+<meta name="version" content="3.1-20261224">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
 <style>
@@ -435,22 +435,7 @@ textarea{resize:vertical;min-height:70px}
 
   <div class="seg-pane" id="drugPaneStock">
     <div class="card" id="rxPlanCard" style="margin-bottom:16px">
-      <div class="card-title"><span class="ico">📋</span>复诊开药清单<span style="font-size:12px;color:var(--muted);font-weight:400;margin-left:6px">按复诊日起 N 天算药量</span></div>
-      <div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap;align-items:flex-end">
-        <div class="form-group" style="flex:1;min-width:150px">
-          <label>复诊日期（默认取自复诊提醒）</label>
-          <input type="date" id="rxVisitDate" onchange="this.dataset.userSet='1'">
-        </div>
-        <div class="form-group" style="flex:0 0 auto">
-          <label>药量天数</label>
-          <select id="rxDays">
-            <option value="30" selected>30 天</option>
-            <option value="60">60 天</option>
-            <option value="90">90 天</option>
-          </select>
-        </div>
-        <button class="btn btn-primary" onclick="loadRxPlan()">计算</button>
-      </div>
+      <div class="card-title"><span class="ico">📋</span>库存算药量<span style="font-size:12px;color:var(--muted);font-weight:400;margin-left:6px">按 35 天量为基准，宁多勿少 · 库存变动自动刷新</span></div>
       <div id="rxPlanResult"></div>
     </div>
     <div id="stockList"></div>
@@ -468,7 +453,13 @@ textarea{resize:vertical;min-height:70px}
     <button class="seg-btn" onclick="visitSegSwitch('plans',this)">待复诊提醒</button>
   </div>
   <div class="seg-pane active" id="visitPaneHistory"><div id="visitHistoryList"></div></div>
-  <div class="seg-pane" id="visitPanePlans"><div id="visitPlansList"></div></div>
+  <div class="seg-pane" id="visitPanePlans">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <span style="font-size:12px;color:var(--muted)">可手动添加多条提醒</span>
+      <button class="btn btn-ghost btn-sm" onclick="openVisitModal('planned')">＋ 新增提醒</button>
+    </div>
+    <div id="visitPlansList"></div>
+  </div>
 </div>
 
 <!-- ═══ 血压心率页 ═══ -->
@@ -654,7 +645,7 @@ textarea{resize:vertical;min-height:70px}
       </div>
       <div class="form-row">
         <div class="form-group">
-          <label>下次复诊日期（选填，填写后自动生成提醒）</label>
+          <label>下次复诊日期（默认本次 +30 天，可修改；填写后更新下一条提醒）</label>
           <input type="date" id="visitNextDate">
         </div>
         <div class="form-group" style="display:flex;align-items:flex-end">
@@ -1244,9 +1235,6 @@ async function takeAllPeriod(period){
 // ═══════════════════════════════════════════════════════════════════════
 async function loadStock(){
   await loadMedicines();
-  // 复诊清单：默认复诊日期为今天（仅首次设置，保留用户选择）
-  const rv = document.getElementById('rxVisitDate');
-  if(rv && !rv.value) rv.value = todayStr();
   const container = document.getElementById('stockList');
   if(!medicines.length){
     container.innerHTML=`<div class="card"><div class="empty-state"><div class="empty-icon">📦</div><p>暂无药品，点击右上角添加</p></div></div>`;
@@ -1314,49 +1302,48 @@ async function loadStock(){
     html += zeroMeds.map(renderMed).join('');
   }
   container.innerHTML = html;
+  await loadRxPlan();   // v3.1：库存补充/修改/服药扣减后自动重算药量
 }
 
-// ─── 复诊开药清单 ───
+// ─── 库存算药量（v3.1：纯库存，基准 35 天） ───
 async function loadRxPlan(){
-  const visit = document.getElementById('rxVisitDate').value || new Date().toISOString().slice(0,10);
-  const days = parseInt(document.getElementById('rxDays').value)||30;
   const box = document.getElementById('rxPlanResult');
-  box.innerHTML='<div style="text-align:center;color:var(--muted);padding:12px">计算中…</div>';
+  if(!box) return;
   try{
-    const data = await api('GET', `/api/rx-plan?visit_date=${visit}&days=${days}`);
-    if(!data.meds.length && !data.pending_fill.length){
-      box.innerHTML=`<div style="font-size:14px;color:var(--success);padding:8px 0">✅ 所有药品库存充足，复诊无需开药</div>`;
+    const data = await api('GET','/api/rx-plan');
+    const fmtDay = n => Number.isInteger(n) ? n : Number(n).toFixed(1);
+    const fmtDate = s => s ? `${Number(s.slice(5,7))}月${Number(s.slice(8,10))}日` : '--';
+    if(!data.meds.length && !data.pending_fill.length && !data.enough.length){
+      box.innerHTML=`<div style="font-size:13px;color:var(--muted);padding:8px 0">暂无启用中的服药计划，无需计算药量</div>`;
       return;
     }
     let h='';
     for(const m of data.meds){
-      const afterStock = m.stock + m.packs * m.per_pack;
-      const dleft = Math.floor(afterStock / m.per_day);
-      const ed = new Date(); ed.setDate(ed.getDate() + dleft);
-      const edStr = `${ed.getMonth()+1}月${ed.getDate()}日`;
       h+=`<div style="padding:10px 0;border-bottom:1px solid var(--border)">
         <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
-          <div><b>${m.name}</b> <span style="font-size:12px;color:var(--muted)">每天 ${m.per_day}${m.unit} × ${data.days}天</span></div>
-          <div style="font-size:15px;font-weight:700;color:var(--primary)">开 ${m.packs} ${m.pack_unit}</div>
+          <div><b>${escHtml(m.name)}</b> <span style="font-size:12px;color:var(--muted)">每天 ${m.per_day}${escHtml(m.unit)}</span></div>
+          <div style="font-size:15px;font-weight:700;color:var(--primary)">建议开 ${m.packs} ${escHtml(m.pack_unit)}</div>
         </div>
         <div style="font-size:12px;color:var(--muted);margin-top:4px">
-          需求 ${m.need}${m.unit} − 库存 ${m.stock}${m.unit} = 缺 ${m.gap}${m.unit}
-          （${m.packs}${m.pack_unit}×${m.per_pack}${m.unit}，多 ${m.extra}${m.unit}）
-          ${dleft>0?` · 补充后可服用 <b>${dleft}</b> 天，预计服用到 <b>${edStr}</b>`:` · 补充后仍不足 1 天用量`}
+          库存 ${fmtDay(m.stock)}${escHtml(m.unit)}（还能吃 ${fmtDay(m.days_left)} 天，预计 ${fmtDate(m.exhaust_date)} 耗尽） · ${data.target_days} 天需 ${fmtDay(m.need)}${escHtml(m.unit)}，缺 ${fmtDay(m.gap)}${escHtml(m.unit)}<br>
+          每${escHtml(m.pack_unit)} ${fmtDay(m.per_pack)}${escHtml(m.unit)} → 开 ${m.packs}${escHtml(m.pack_unit)}后可服 <b>${fmtDay(m.days_after)}</b> 天，预计到 <b>${fmtDate(m.end_date)}</b>（多 ${fmtDay(m.extra)}${escHtml(m.unit)}）
         </div>
+      </div>`;
+    }
+    if(data.enough.length){
+      h+=`<div style="padding:10px 0;border-bottom:1px solid var(--border);font-size:13px;color:var(--success)">
+        ✅ 库存充足，无需开药：${data.enough.map(m=>`${escHtml(m.name)}（还能吃 ${fmtDay(m.days_left)} 天，预计 ${fmtDate(m.exhaust_date)} 耗尽）`).join('、')}
       </div>`;
     }
     if(data.pending_fill.length){
       h+=`<div style="margin-top:10px;padding:10px;background:#fef3c7;border-radius:10px;font-size:13px;color:#92400e">
-        ⚠️ 以下药品未填包装数量，无法计算开几盒：${data.pending_fill.map(p=>{
-          const dl=Math.floor(p.stock/p.per_day);
-          return `${p.name}（每天${p.per_day}${p.unit}，需 ${p.need}${p.unit}，库存仅够 ${dl} 天）`;
-        }).join('、')}
+        ⚠️ 以下药品未填包装数量，无法计算开几盒：${data.pending_fill.map(p=>
+          `${escHtml(p.name)}（每天${p.per_day}${escHtml(p.unit)}，库存仅够 ${fmtDay(p.days_left)} 天）`).join('、')}
         请在下方库存列表点「✏️ 编辑」补填每盒数量
       </div>`;
     }
     box.innerHTML=h;
-  }catch(e){ box.innerHTML=`<div style="color:var(--danger)">计算失败：${e.message}</div>`; }
+  }catch(e){ box.innerHTML=`<div style="color:var(--danger)">计算失败：${escHtml(e.message)}</div>`; }
 }
 
 // ─── 服药计划页 ───
@@ -1753,7 +1740,7 @@ function drugSegSwitch(which,btn){
   btn.classList.add('active');
   document.getElementById('drugPaneStock').classList.toggle('active',which==='stock');
   document.getElementById('drugPanePlan').classList.toggle('active',which==='plan');
-  if(which==='stock'){ loadStock(); loadRxPlan(); } else loadSchedule();
+  if(which==='stock') loadStock(); else loadSchedule();
 }
 function visitSegSwitch(which,btn){
   document.querySelectorAll('#visitSegTabs .seg-btn').forEach(b=>b.classList.remove('active'));
@@ -2285,9 +2272,6 @@ async function loadClinicVisits(){
     clinicVisits=data.visits||[];
     nextVisitReminder=data.next_reminder||null;
   }catch(e){ console.error(e); clinicVisits=[]; nextVisitReminder=null; }
-  // 开药清单的复诊日期默认取自最近一次待复诊提醒（用户手动选择后不再覆盖）
-  const rv=document.getElementById('rxVisitDate');
-  if(rv && nextVisitReminder && !rv.dataset.userSet) rv.value=nextVisitReminder.visit_date;
   renderVisitCountdown();
   renderVisitLists();
   const dot=document.getElementById('visitTabDot');
@@ -2418,7 +2402,8 @@ function openVisitModal(status,id=null,presetDate=''){
   document.getElementById('visitEditStatus').value=status;
   document.getElementById('visitModalTitle').textContent=
     (editing?'✏️ 编辑':'')+(isPlanned?'⏰ 待复诊提醒':'✍️ 复诊记录');
-  document.getElementById('visitDate').value=v?v.visit_date:(presetDate||todayStr());
+  const baseDate = v?v.visit_date:(presetDate||todayStr());
+  document.getElementById('visitDate').value=baseDate;
   document.getElementById('visitHospital').value=v?(v.hospital||''):'';
   document.getElementById('visitDepartment').value=v?(v.department||''):'';
   document.getElementById('visitDoctor').value=v?(v.doctor||''):'';
@@ -2427,9 +2412,15 @@ function openVisitModal(status,id=null,presetDate=''){
   document.getElementById('visitMedChange').value=v?(v.med_change||''):'';
   document.getElementById('visitAdvice').value=v?(v.advice||''):'';
   document.getElementById('visitNotice').value=v?(v.notice_note||''):'';
-  document.getElementById('visitNextDate').value=v?(v.next_visit_date||''):'';
+  document.getElementById('visitNextDate').value=v?(v.next_visit_date||addDaysStr(baseDate,30)):addDaysStr(baseDate,30);
   document.getElementById('visitRecordFields').style.display=isPlanned?'none':'block';
   document.getElementById('visitModal').classList.add('open');
+}
+function addDaysStr(dateStr, days){
+  const d=new Date(dateStr+'T00:00:00');
+  if(isNaN(d.getTime())) return '';
+  d.setDate(d.getDate()+days);
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 }
 function closeVisitModal(){ document.getElementById('visitModal').classList.remove('open'); }
 function parseRemindDays(raw){
@@ -2473,11 +2464,9 @@ async function deleteVisit(id){
   }catch(e){ toast('❌ '+e.message); }
 }
 function goRxPlanFromVisit(){
+  closeVisitModal();
   switchPage('drugs');
-  drugSegSwitch('stock',document.getElementById('drugSegStockBtn'));
-  const rv=document.getElementById('rxVisitDate');
-  if(rv && nextVisitReminder) rv.value=nextVisitReminder.visit_date;
-  loadRxPlan();
+  drugSegSwitch('stock',document.getElementById('drugSegStockBtn'));   // v3.1：纯库存计算，不带入复诊日期
 }
 function openBackupModal(){ document.getElementById('backupModal').classList.add('open'); }
 function closeBackupModal(){ document.getElementById('backupModal').classList.remove('open'); }
