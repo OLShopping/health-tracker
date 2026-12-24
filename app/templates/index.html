@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>🏥 健康追踪</title>
-<meta name="version" content="3.1-20261224">
+<meta name="version" content="3.2-20261224">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
 <style>
@@ -1383,8 +1383,24 @@ async function loadSchedule(){
       const totalDose = med.daily_dose;
 
       html += `<div class="card" style="padding:14px 16px;margin-bottom:12px">`;
-      // 药品名
-      html += `<div style="font-weight:700;font-size:16px;margin-bottom:10px">${med.name}</div>`;
+      // v3.2-20261224：药品名 + 全部照片（46px 一排横排，不换行）
+      const medPhotos = (med.photos||[]).filter(f=>f);
+      const hasNote = !!(med.notes && String(med.notes).trim());
+      html += `<div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:${hasNote?'5px':'10px'}">`;
+      html += `<span style="font-weight:700;font-size:16px;white-space:nowrap">${escHtml(med.name)}</span>`;
+      if(medPhotos.length){
+        html += `<div style="display:flex;gap:8px;flex-wrap:nowrap;flex:none">`;
+        medPhotos.forEach(f=>{
+          const url = '/static/uploads/'+encodeURIComponent(f);
+          html += `<img src="${url}" alt="${escHtml(med.name)}照片" loading="lazy" style="width:46px;height:46px;border-radius:9px;object-fit:cover;border:1px solid var(--border);flex:none;background:#f8fafc">`;
+        });
+        html += `</div>`;
+      }
+      html += `</div>`;
+      // v3.2-20261224：备注独立一行，14px 原文显示
+      if(hasNote){
+        html += `<div style="font-size:14px;color:var(--muted);line-height:1.45;margin-bottom:10px;word-break:break-all">${escHtml(med.notes)}</div>`;
+      }
       // 时段 + 剂量 标签
       html += `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">`;
       periodDoses.forEach(s=>{
